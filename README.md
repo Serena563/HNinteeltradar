@@ -10,6 +10,7 @@ Een losse web app die laat zien hoe de inteelt in de top van een ras zich ontwik
    - **Combinaties**: inteelt van het veulen voor elke tophengst × topmerrie.
    - **Voorouders**: welke paarden in veel toppaarden terugkomen.
    - **Stallen**: per eigenaar, of ze binnen hun eigen toppaarden nog inteeltvrij kunnen fokken.
+   - **Zonder mijn hengsten**: per topmerrie hoeveel inteeltvrije dekhengsten er in het aanbod zijn, en hoeveel daarvan overblijven zonder jouw hengsten. Het aanbod komt uit de Stalmanager (Merrie dekken + je eigen ❤️-hengsten).
    - **Verloop**: de stand per dag waarop je de toplijst plakt.
 
 Inteelt wordt berekend over 4 generaties, net als in het spel.
