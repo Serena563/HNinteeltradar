@@ -23,6 +23,10 @@ De app gebruikt dezelfde Dropbox-app als de Stalmanager. Na *Verbind met Dropbox
 ## Stalmanager
 Bij *Plakken* kun je een backup (.json) van de Stalmanager kiezen. Alle ouders die daarin staan worden overgenomen, zodat je minder stambomen los hoeft te plakken.
 
+## Stambomen nodig en Slot-advies
+- **Stambomen nodig**: welke stambomen de app nog mist, op volgorde van belang, met een link naar de uitgebreide stamboom.
+- **Slot-advies**: per hengst van jou of hij een sleutel is voor de topmerries (een van hun laatste inteeltvrije opties), met een simulator om hengsten open of dicht te zetten.
+
 ## Opslag
 Alles wordt alleen in de browser bewaard (localStorage). Met *Backup downloaden* en *Backup terugzetten* breng je je gegevens naar een ander apparaat.
 
