@@ -157,6 +157,7 @@ function keyFor(id, display){
 /* --- soort plaktekst herkennen --- */
 function detectType(text){
   if(/^\s*\{/.test(text)) return 'json';
+  if(/Paarden van ras/.test(text) && /[♂♀]/.test(text)) return 'ras';
   if(/Merrie laten dekken|Beschikbare hengsten|Alle hengsten geladen/.test(text) && /\t(Openbaar|Privé|Niet beschikbaar|Eigen gebruik)\s*$/m.test(text)) return 'dek';
   if(/^\s*Eigenschappen\s*$/m.test(text) && /^\s*(Ras|Geslacht)(\t|\s{2,})/m.test(text)) return 'horse';
   if(/Stamboom van/i.test(text) || /^\s*[*\-•]?\s*[♂♀].*\/horses\/\d+/m.test(text)) return 'ped';
@@ -379,6 +380,34 @@ function readJsonData(obj){
   if(obj && obj.horses && obj.snaps) return 'radar';
   if(obj && (obj.groups || obj.externalHorses)) return 'stal';
   return null;
+}
+
+/* --- Ras zoeken: lijst met alle paarden van een ras --- */
+function parseRasPage(text){
+  const L = text.replace(/\r/g,'').split('\n').map(l => l.replace(LINK, (m,t,u) => { const im = u.match(/\/horses\/(\d+)/); return im ? t+'⟦'+im[1]+'⟧' : t; })), out = [];
+  for(let i = 0; i < L.length; i++){
+    const m = L[i].trim().match(/^(.+?)\s*([♂♀])\s*$/); if(!m) continue;
+    const owner = (L[i+1]||'').trim();
+    let st = null;
+    for(let j = i+2; j < Math.min(L.length, i+4); j++){ const x = L[j].match(/([\d,]+)%\s+(\S[^\t]*?)\s+S(\d+)\s*D(\d+)\s*G(\d+)/); if(x){ st = x; break; } }
+    if(!st) continue;
+    const idm = m[1].match(/⟦(\d+)⟧/);
+    out.push({display: m[1].replace(/⟦\d+⟧/g,'').trim(), id: idm ? idm[1] : null, sex: m[2]==='♂' ? 'M' : 'F', owner: owner.replace(/⟦\d+⟧/g,''), coi: num(st[1]), breed: st[2].trim(), sdg: {s:+st[3], d:+st[4], g:+st[5]}});
+  }
+  return out.length ? out : null;
+}
+function applyRasPage(R){
+  let n = 0;
+  for(const r of R){
+    if(/^Horse Nation/.test(r.owner)) continue;
+    const k = r.id ? keyFor(r.id, r.display) : findOrCreate(r.display, r.sex, r.breed), h = S.horses[k];
+    h.name = h.name || r.display; h.sex = h.sex || r.sex; h.breed = h.breed || r.breed;
+    if(!h.sdg) h.sdg = r.sdg; if(h.gameCOI==null) h.gameCOI = r.coi;
+    if(/^serena$/i.test(r.owner)){ h.ownerMe = true; h.mine = true; } else if(r.owner) h.owner = r.owner;
+    const p = splitName(r.display); if(p.stal && !h.stal){ h.stal = plain(p.stal); h.base = p.base; }
+    n++;
+  }
+  return n;
 }
 
 /* --- Merrie dekken: alle hengsten met hun dekstatus --- */
@@ -754,13 +783,56 @@ function vPlak(){
     </div>
   </div>`;
 }
+let pasteLinks = {};
+document.addEventListener('paste', e => {
+  if(!e.target || e.target.id!=='paste') return;
+  try{
+    const html = e.clipboardData && e.clipboardData.getData('text/html'); if(!html) return;
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    let prevUser = null;
+    doc.querySelectorAll('a[href]').forEach(a => {
+      const href = a.getAttribute('href') || '', t = (a.textContent||'').trim();
+      const hm = href.match(/\/horses\/(\d+)/);
+      if(/\/user\//.test(href)){ prevUser = {t, el:a}; return; }
+      if(!hm || !t){ prevUser = null; return; }
+      const id = hm[1], adj = prevUser && (a.previousElementSibling===prevUser.el || (a.parentElement && prevUser.el.parentElement===a.parentElement));
+      if(adj){ pasteLinks[nameKey(prevUser.t + t)] = id; pasteLinks[nameKey(t + prevUser.t)] = id; }
+      const nx = a.nextElementSibling;
+      if(nx && /\/user\//.test(nx.getAttribute('href')||'')) pasteLinks[nameKey(t + (nx.textContent||'').trim())] = id;
+      if(!(nameKey(t) in pasteLinks)) pasteLinks[nameKey(t)] = id; else if(pasteLinks[nameKey(t)]!==id) pasteLinks[nameKey(t)] = null;
+      prevUser = null;
+    });
+  }catch(err){}
+});
+function applyPasteLinks(){
+  const map = pasteLinks; pasteLinks = {}; let n = 0;
+  if(!Object.keys(map).length) return 0;
+  for(const k of Object.keys(S.horses)){
+    const h = S.horses[k]; if(!h || h.id || h.virtual) continue;
+    const p = horseParts(h);
+    let id = map[nameKey(h.name)] || (p.stal ? map[nameKey(p.stal + p.base)] : null) || (!p.stal ? map[nameKey(p.base)] : null);
+    if(!id) continue;
+    const nk2 = 'id:' + id;
+    if(k!==nk2){ if(S.horses[nk2]) mergeInto(k, nk2); else { S.horses[nk2] = Object.assign({}, h, {key:nk2}); mergeInto(k, nk2); } }
+    S.horses[nk2].id = id; n++;
+  }
+  return n;
+}
 function doPaste(){
   const text = document.getElementById('paste').value;
   const type = detectType(text);
+  setTimeout(() => { const n = applyPasteLinks(); if(n){ saveState(); if(lastMsg) lastMsg.html += `\n${n} paarden kregen een paardnummer.`; render(); } }, 0);
   if(!type){ lastMsg = {err:true, html:'Ik herken dit niet als toplijst of stamboom.'}; return render(); }
   if(type==='json'){
     let obj; try{ obj = JSON.parse(text); }catch(e){ lastMsg = {err:true, html:'Dit lijkt op een backup, maar ik kan hem niet lezen.'}; return render(); }
     handleJson(obj); document.getElementById('paste').value = ''; return render();
+  }
+  if(type==='ras'){
+    const R = parseRasPage(text);
+    if(!R){ lastMsg = {err:true, html:'Ik kon de paarden op deze pagina niet lezen.'}; return render(); }
+    const n = applyRasPage(R); Object.keys(S.snaps).forEach(refreshSnapStats); saveState();
+    lastMsg = {html:`${n} paarden van ras ${esc(R[0].breed)} ingelezen (naam, eigenaar, SDG).`};
+    document.getElementById('paste').value = ''; return render();
   }
   if(type==='dek'){
     const D = parseDekPage(text);
@@ -1085,9 +1157,10 @@ function vNodig(){
     if(known(k, need)) return null; seen.add(k);
     const d = knownDepth(k);
     const what = d===0 ? 'geen stamboom' : `${d} van ${need} generaties`;
-    const link = h.id ? `<a class="small" href="https://www.horse-nation.nl/stamboom?horse=${esc(h.id)}" target="_blank" rel="noopener">uitgebreide stamboom ↗</a>` : '';
+    const link = h.id ? `<a class="small" href="https://www.horse-nation.nl/stamboom?horse=${esc(h.id)}" target="_blank" rel="noopener">uitgebreide stamboom ↗</a>` : '<span class="muted small">nog geen paardnummer</span>';
+    const nm = h.id ? `<a href="https://www.horse-nation.nl/horses/${esc(h.id)}" target="_blank" rel="noopener" style="color:inherit">${lblH(h)}</a>` : lblH(h);
     return `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:baseline;padding:5px 0;border-bottom:1px solid var(--line)">
-      <span>${h.sex==='F'?'♀':'♂'} ${lblH(h)}</span><span class="muted small">${esc(h.ownerMe ? 'jij' : h.owner||'')}${h.sdg ? ' · '+sdgTxt(h.sdg) : ''}</span>
+      <span>${h.sex==='F'?'♀':'♂'} ${nm}</span><span class="muted small">${esc(h.ownerMe ? 'jij' : h.owner||'')}${h.sdg ? ' · '+sdgTxt(h.sdg) : ''}</span>
       <span class="tag grey">${what}</span><span style="margin-left:auto">${link}</span></div>`;
   };
   const sec = (title, why, keys, need) => { const its = keys.map(k => item(k, need)).filter(Boolean); return its.length ? `<div class="card"><h2>${title} <span class="muted small">(${its.length})</span></h2><p class="muted small" style="margin:0 0 6px">${why}</p>${its.join('')}</div>` : ''; };
@@ -1099,11 +1172,13 @@ function vNodig(){
     sec('3. Openbare dekhengsten', 'Hoe completer, hoe minder "?" bij Zonder mijn hengsten. Hoogste SDG eerst: die gebruiken de topfokkers het meest.', pool.slice().sort((a,c) => sdgSum(c.sdg) - sdgSum(a.sdg)).map(h => h.key), G-1),
     sec('4. Ouders van lopende dekkingen', 'Nodig voor Toekomst.', cov, G-1)
   ].join('');
+  const noId = [...g.F, ...g.M].map(x => S.horses[x.k]).concat(mine).filter(h => h && !h.id && !known(h.key, G)).length;
   return `<div class="card"><h2>Plak hier een stamboom</h2>
     <textarea id="paste" placeholder="Plak hier de uitgebreide stamboom…" style="min-height:110px"></textarea>
     <div class="row"><button class="btn" onclick="doPaste()">Inlezen</button><button class="btn ghost" onclick="document.getElementById('paste').value=''">Leegmaken</button></div>
     ${lastMsg ? `<div class="msg ${lastMsg.err?'err':''}">${lastMsg.html}</div>` : ''}
   </div>
+  ${noId ? `<div class="card small"><b>Paardnummers ophalen:</b> van ${noId} paarden hieronder weet ik het nummer nog niet, dus kan ik niet naar hun pagina linken. Kopieer in Horse Nation de pagina <b>Zoeken → Ras zoeken → ${esc(b)}</b> (of de toplijst / Merrie dekken) en plak hem hier. Ik haal de nummers uit de links, dan worden de namen klikbaar.</div>` : ''}
   <div class="card"><h2>Stambomen nodig · ${esc(b)}</h2>
     <p class="muted small" style="margin:0">Op volgorde van belang. Plak de <b>uitgebreide stamboom</b> van een paard (bij een bekend paard staat de link erbij), dan verdwijnt hij vanzelf van deze lijst. ${S.horses && typeof dbxConnected==='function' && dbxConnected() ? '' : 'Het snelst: verbind Dropbox of lees een Stalmanager-backup in, dan komen alle stambomen uit je Stalmanager er in één keer bij.'}</p></div>
     ${html || '<div class="card"><p>Alles compleet. Alle stambomen die ik nodig heb zijn er.</p></div>'}`;
