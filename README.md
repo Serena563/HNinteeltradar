@@ -27,6 +27,12 @@ Bij *Plakken* kun je een backup (.json) van de Stalmanager kiezen. Alle ouders d
 - **Stambomen nodig**: welke stambomen de app nog mist, op volgorde van belang, met een link naar de uitgebreide stamboom.
 - **Slot-advies**: per hengst van jou of hij een sleutel is voor de topmerries (een van hun laatste inteeltvrije opties), met een simulator om hengsten open of dicht te zetten.
 
+## Controle
+- Paarden met een paardnummer zijn altijd zeker gekoppeld; paarden met ≈ zijn op naam gekoppeld, met een controle op geslacht, ras en SDG.
+- Het tabblad **Controle** toont twijfelgevallen (kies het goede paard), stamboom-conflicten (andere vader/moeder uit een nieuwe bron) en dubbele namen (samenvoegen als het hetzelfde paard is).
+- Bij elk paard kun je een fout gekoppeld paard wissen en daarna opnieuw plakken.
+- Paarden van Horse Nation staan met pensioen: ze tellen mee in stambomen, maar niet als dekhengst.
+
 ## Opslag
 Alles wordt alleen in de browser bewaard (localStorage). Met *Backup downloaden* en *Backup terugzetten* breng je je gegevens naar een ander apparaat.
 
