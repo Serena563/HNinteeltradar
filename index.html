@@ -107,7 +107,7 @@ const LINK = /\[([^\]]*)\]\(([^)]*)\)/g;
 /* --- stalnamen (voor- of achter de naam, vaak in sierletters) --- */
 const plain = s => String(s||'').normalize('NFKC').trim();
 function learnStal(st){
-  st = plain(st); if(!st || st.length > 30) return;
+  st = plain(st); if(!st || st.length < 2 || st.length > 30) return;
   S.stals = S.stals || DEFAULT_STALS.slice();
   if(!S.stals.some(x => x.toLowerCase()===st.toLowerCase())) S.stals.push(st);
 }
@@ -116,7 +116,7 @@ function splitName(display){
   for(const st of stals){
     const L = st.toLowerCase();
     for(let i = 1; i < d.length; i++){
-      if(plain(d.slice(0,i)).toLowerCase()===L){ const base = d.slice(i).trim(); if(base) return {stal:st, base}; break; }
+      if(plain(d.slice(0,i)).toLowerCase()===L){ const base = d.slice(i).trim(); if(base && !/^[a-zà-ÿ]/.test(base)) return {stal:st, base}; break; }
       if(plain(d.slice(0,i)).length > st.length) break;
     }
     for(let i = d.length-1; i > 0; i--){
@@ -600,16 +600,32 @@ function parseHorsePage(text){
 }
 function isoDate(d){ const m = String(d).match(/(\d{1,2})-(\d{1,2})-(\d{4})/); return m ? `${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}` : null; }
 function findOrCreate(display, sex, breed, sdg, ctx){
-  display = String(display||'').trim(); if(!display) return null;
+  display = stripUnconf(display); if(!display) return null;
   const k = resolveKey(null, display, {sex, breed, sdg}, ctx||'');
   const h = S.horses[k]; h.name = h.name || display; if(sex && !h.sex) h.sex = sex; if(breed && !h.breed) h.breed = breed;
   return k;
 }
-function addCovering(sire, dam, date, breed){
+const UNCONF = /\s*\((nog )?niet bevestigd\)\s*$/i;
+const stripUnconf = n => String(n||'').replace(UNCONF, '').trim();
+function addCovering(sire, dam, date, breed, unconfirmed){
   if(!sire || !dam) return;
   S.coverings = S.coverings || [];
   const c = S.coverings.find(x => x.sire===sire && x.dam===dam);
-  if(c){ c.date = date || c.date; c.breed = breed || c.breed; } else S.coverings.push({sire, dam, date, breed});
+  if(c){ c.date = date || c.date; c.breed = breed || c.breed; c.unconfirmed = !!unconfirmed; } else S.coverings.push({sire, dam, date, breed, unconfirmed: !!unconfirmed});
+}
+// oude fouten opruimen: "(nog niet bevestigd)" in de naam, en stalnamen van één letter
+function cleanupData(){
+  S.stals = (S.stals||[]).filter(x => String(x).length >= 2);
+  for(const k of Object.keys(S.horses)){
+    const h = S.horses[k]; if(!h) continue;
+    if(h.stal && String(h.stal).length < 2){ delete h.stal; delete h.base; }
+    if(h.name && UNCONF.test(h.name)){
+      const nm = stripUnconf(h.name); h.name = nm; delete h.stal; delete h.base;
+      const c = candidatesFor(nm).filter(x => x!==k && S.horses[x] && (matchScore(S.horses[x], {sex:h.sex, breed:h.breed}) !== null));
+      if(c.length===1) mergeInto(k, c[0]);
+      else { for(const nk in S.nameIndex) if(S.nameIndex[nk]===k) delete S.nameIndex[nk]; if(!S.nameIndex[nameKey(nm)]) S.nameIndex[nameKey(nm)] = k; else addAlt(nameKey(nm), k); }
+    }
+  }
 }
 function applyHorsePage(o){
   let k = null;
@@ -622,8 +638,8 @@ function applyHorsePage(o){
   if(o.coi!=null) h.gameCOI = o.coi; if(o.owner) setOwner(h, o.owner);
   if(h.sex==='M' && o.open) h.dekOpen = true;
   let n = 0;
-  if(h.sex==='F' && o.expecting && o.expecting.sire){ addCovering(findOrCreate(o.expecting.sire, 'M', o.breed), k, o.expecting.date, o.breed); n++; }
-  if(h.sex==='M') for(const x of o.exp){ addCovering(k, findOrCreate(x.mare, 'F', o.breed), x.date, o.breed); n++; }
+  if(h.sex==='F' && o.expecting && o.expecting.sire){ addCovering(findOrCreate(stripUnconf(o.expecting.sire), 'M', o.breed), k, o.expecting.date, o.breed, UNCONF.test(o.expecting.sire)); n++; }
+  if(h.sex==='M') for(const x of o.exp){ addCovering(k, findOrCreate(stripUnconf(x.mare), 'F', o.breed), x.date, o.breed, UNCONF.test(x.mare)); n++; }
   for(const kid of o.kids){
     const kk = findOrCreate(kid.name, kid.sex, kid.breed, kid.sdg, 'nakomelingen'), x = S.horses[kk];
     if(!x.sdg) x.sdg = kid.sdg;
@@ -894,6 +910,15 @@ document.addEventListener('paste', e => {
     });
   }catch(err){}
 });
+function setHorseId(k, val){
+  const m = String(val||'').match(/horses\/(\d+)|^\s*#?(\d+)\s*$/); if(!m){ lastMsg = {err:true, html:'Vul een paardnummer in (alleen cijfers), of plak de link naar het paard.'}; return render(); }
+  const id = m[1] || m[2]; k = live(k); const h = S.horses[k]; if(!h) return;
+  const nk = 'id:' + id;
+  if(S.horses[nk] && nk!==k){ const o = S.horses[nk]; if(matchScore(o, {sex:h.sex, breed:h.breed, sdg:h.sdg}) === null || (o.name && h.name && nameKey(horseParts(o).base)!==nameKey(horseParts(h).base))){ lastMsg = {err:true, html:`Nummer ${esc(id)} hoort al bij ${lblH(o)}, met een andere naam of een ander geslacht, ras of SDG. Controleer het nummer.`}; return render(); } }
+  if(nk!==k){ if(!S.horses[nk]) S.horses[nk] = {key:nk}; mergeInto(k, nk); }
+  S.horses[nk].id = id; Object.keys(S.snaps).forEach(refreshSnapStats); saveState();
+  lastMsg = {html:`${lblH(S.horses[nk])} heeft nu paardnummer ${esc(id)}.`}; render();
+}
 function setGone(k, v){ k = live(k); const h = S.horses[k]; if(!h) return; if(v) h.gone = true; else delete h.gone; Object.keys(S.snaps).forEach(refreshSnapStats); saveState(); render(); }
 function markPedless(k){
   k = live(k); const h = S.horses[k]; if(!h) return;
@@ -919,7 +944,7 @@ function applyPasteLinks(){
 function doPaste(){
   const text = document.getElementById('paste').value;
   const type = detectType(text);
-  setTimeout(() => { window.__pasteDepths = null; window.__backId = null; const n = applyPasteLinks(); if(n){ saveState(); if(lastMsg) lastMsg.html += `\n${n} paarden kregen een paardnummer.`; render(); } }, 0);
+  setTimeout(() => { try{ cleanupData(); }catch(e){} window.__pasteDepths = null; window.__backId = null; const n = applyPasteLinks(); if(n){ saveState(); if(lastMsg) lastMsg.html += `\n${n} paarden kregen een paardnummer.`; render(); } }, 0);
   if(!type){ lastMsg = {err:true, html:'Ik herken dit niet als toplijst of stamboom.'}; return render(); }
   if(type==='json'){
     let obj; try{ obj = JSON.parse(text); }catch(e){ lastMsg = {err:true, html:'Dit lijkt op een backup, maar ik kan hem niet lezen.'}; return render(); }
@@ -1335,7 +1360,7 @@ function vNodig(){
     if(known(k, need)) return null; seen.add(k);
     const d = knownDepth(k);
     const what = d===0 ? 'geen stamboom' : `${d} van ${need} generaties`;
-    const link = h.id ? `<a class="small" href="https://www.horse-nation.nl/stamboom?horse=${esc(h.id)}" target="_blank" rel="noopener">uitgebreide stamboom ↗</a>` : '<span class="muted small">nog geen paardnummer</span>';
+    const link = h.id ? `<a class="small" href="https://www.horse-nation.nl/stamboom?horse=${esc(h.id)}" target="_blank" rel="noopener">uitgebreide stamboom ↗</a>` : `<span class="small" style="display:inline-flex;gap:4px;align-items:center"><input placeholder="paardnummer" inputmode="numeric" style="width:110px;font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--line);border-radius:7px" onkeydown="if(event.key==='Enter') setHorseId(${jsq(k)}, this.value)"><button class="btn ghost" style="padding:2px 8px;font-size:12px" onclick="setHorseId(${jsq(k)}, this.previousElementSibling.value)">ok</button></span>`;
     const nm = h.id ? `<a href="https://www.horse-nation.nl/horses/${esc(h.id)}" target="_blank" rel="noopener" style="color:inherit">${lblH(h)}</a>` : lblH(h);
     return `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:baseline;padding:5px 0;border-bottom:1px solid var(--line)">
       <span>${h.sex==='F'?'♀':'♂'} ${nm}</span><span class="muted small">${esc(h.ownerMe ? 'jij' : h.owner||'')}${h.sdg ? ' · '+sdgTxt(h.sdg) : ''}</span>
@@ -1406,7 +1431,7 @@ function vToekomst(){
     <div class="card"><h2>Lopende dekkingen</h2><div class="tw"><table>
       <tr><th>Verwacht</th><th>Vader</th><th>Moeder</th><th class="n">Inteelt veulen</th><th class="n">SDG ± </th><th class="n">Later 0% met dekhengsten</th><th class="n">…zonder jou</th><th class="n">Later 0% met topmerries</th></tr>
       ${rows.map(r => `<tr>
-        <td class="muted">${r.f.c.date ? esc(r.f.c.date.slice(8)+'-'+r.f.c.date.slice(5,7)) : '–'}</td>
+        <td class="muted">${r.f.c.date ? esc(r.f.c.date.slice(8)+'-'+r.f.c.date.slice(5,7)) : '–'}${r.f.c.unconfirmed ? ' <span class="tag grey" title="Horse Nation meldt deze dekking nog als niet bevestigd">niet bevestigd</span>' : ''}</td>
         <td>${nm(r.f.c.sire)}${S.horses[r.f.c.sire] && isMineSt(S.horses[r.f.c.sire]) ? '<span class="tag">van jou</span>' : ''}</td>
         <td>${nm(r.f.c.dam)}</td>
         <td class="n">${coiCell(r)}</td>
@@ -1538,7 +1563,7 @@ function showHorse(k){
     ${shared.length ? `<h2 style="margin-top:16px">Waar de inteelt vandaan komt</h2><table>${shared.map(([a,v]) => `<tr><td>${lblH(S.horses[a])}</td><td class="n">${fmt(v*100)}</td></tr>`).join('')}</table>` : ''}
     ${partnerHtml}${dekHtml}
     <div class="row" style="margin-top:16px;border-top:1px solid var(--line);padding-top:10px">
-      <span class="small muted">${h.id ? 'Paardnummer '+esc(h.id)+' · zeker gekoppeld' : 'Gekoppeld op naam (≈)'}</span>
+      <span class="small muted">${h.id ? 'Paardnummer '+esc(h.id)+' · zeker gekoppeld' : `Gekoppeld op naam (≈) · paardnummer: <input id="mid" placeholder="bijv. 41896" inputmode="numeric" style="width:100px;font:inherit;font-size:13px;padding:3px 6px;border:1px solid var(--line);border-radius:7px"> <button class="btn ghost" style="padding:2px 8px;font-size:12px" onclick="setHorseId(${jsq(k)}, document.getElementById('mid').value);closeModal()">opslaan</button>`}</span>
       <button class="btn warn" style="margin-left:auto;padding:5px 10px" onclick="if(confirmForget()) ctlForget(${jsq(k)})">Fout gekoppeld? Wis dit paard</button>
     </div>`;
   document.getElementById('modal').hidden = false;
@@ -1633,6 +1658,7 @@ async function dbxBoot(){
   if(dbxConnected()) dbxSync();
 }
 
+try{ cleanupData(); saveState(true); }catch(e){}
 render();
 if(!inFrame) dbxBoot();
 </script>
