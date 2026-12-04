@@ -1,5 +1,9 @@
 # Inteelt Radar · Horse Nation
 
+**Nieuw (2026-12-04za):** tabblad **Wie dekt met wie**: een gok per topmerrie met welke hengst ze gaan dekken, ook met hun eigen hengsten die niet openbaar staan (privé, eigen gebruik). Hengsten op niet beschikbaar tellen niet mee: die hebben geen dekdienst. Per fokker zie je of ze waarschijnlijk omhoog gaan, en of dat alleen lukt met een eigen hengst die je niet op Merrie dekken ziet. Plak daarvoor Merrie dekken met alle hengsten geladen.
+
+**Eerder (2026-12-04z):** de Radar zit ook in de Stalmanager (vanaf versie 2026-12-04c, als `radar.html`), maar alleen zichtbaar nadat je jouw wachtwoord hebt ingevoerd (dubbelklik op het versienummer onderaan). Zonder wachtwoord is er in de Stalmanager niets van te zien, en geeft `radar.html` op GitHub een lege pagina. Daar leest hij je paarden direct, krijgt hij alles wat je bij Plakken plakt, en laat hij nieuws en advies zien op Vandaag, bij het paard en bij de Markt. Op het tabblad Wat nu? staat ook een blok Nieuws: wat er veranderd is sinds de vorige keer.
+
 Een losse web app die laat zien hoe de inteelt in de top van een ras zich ontwikkelt, en wanneer fokkers vastlopen.
 
 ## Gebruik
