@@ -883,8 +883,8 @@ const lbl = d => { const p = splitName(d); return stalTag(p.stal) + esc(p.base);
 const lblH = h => { const p = horseParts(h); return stalTag(p.stal) + esc(p.base) + (h && !h.id && !h.virtual ? '<span class="nm" title="Gekoppeld op naam, nog zonder paardnummer">≈</span>' : '') + (h && h.retired ? `<span class="tag grey">${h.pension ? 'pensioen' : /^Verwijderde/i.test(h.owner||'') ? 'eigenaar verwijderd' : 'pensioen'}</span>` : '') + (h && h.pedless ? '<span class="tag">stamboomloos</span>' : '') + (h && h.dead ? ' ✝' : h && h.gone ? '<span class="tag grey">overleden</span>' : ''); };
 const txt = d => { const p = splitName(d); return (p.stal ? p.stal + ' · ' : '') + p.base; };
 const shortTxt = d => { const p = splitName(d); return (p.stal ? p.stal + ' · ' : '') + p.base.replace(/^Veulen van /i, 'v. '); };
-const TABS = [['plak','Plakken'],['nodig','Stambomen nodig'],['controle','Controle'],['top','Toplijst'],['combi','Combinaties'],['voor','Voorouders'],['stal','Stallen'],['dek','Zonder mijn hengsten'],['slot','Slot-advies'],['groei','SDG-groei'],['route','Route naar de top'],['toekomst','Toekomst'],['verloop','Wie loopt vast']];
-let tab = Object.keys(S.snaps).length ? 'top' : 'plak';
+const TABS = [['plak','Plakken'],['nu','Wat nu?'],['nodig','Stambomen nodig'],['controle','Controle'],['top','Toplijst'],['combi','Combinaties'],['voor','Voorouders'],['stal','Stallen'],['dek','Zonder mijn hengsten'],['slot','Slot-advies'],['groei','SDG-groei'],['route','Route naar de top'],['toekomst','Toekomst'],['verloop','Wie loopt vast']];
+let tab = Object.keys(S.snaps).length ? 'nu' : 'plak';
 
 function render(){
   PC = {}; PL = {};
@@ -897,7 +897,7 @@ function render(){
   const v = document.getElementById('view');
   if(tab!=='plak' && tab!=='controle' && !latestSnap(S.breed)){ v.innerHTML = `<div class="card"><p>Plak eerst een toplijst bij <b>Plakken</b>.</p></div>`; return; }
   const lim = ['combi','dek','slot','groei','verloop'].includes(tab) ? limCard() : '';
-  v.innerHTML = lim + ({plak:vPlak, top:vTop, combi:vCombi, voor:vVoor, stal:vStal, dek:vDek, slot:vSlot, groei:vGroei, route:vRoute, nodig:vNodig, controle:vControle, toekomst:vToekomst, verloop:vVerloop})[tab]();
+  v.innerHTML = lim + ({plak:vPlak, top:vTop, combi:vCombi, voor:vVoor, stal:vStal, dek:vDek, slot:vSlot, groei:vGroei, route:vRoute, nu:vNu, nodig:vNodig, controle:vControle, toekomst:vToekomst, verloop:vVerloop})[tab]();
 }
 function go(t){ tab = t; render(); window.scrollTo(0,0); }
 document.getElementById('breedSel').onchange = e => { S.breed = e.target.value; saveState(); render(); };
@@ -1412,6 +1412,100 @@ function vGroei(){
 }
 
 
+
+/* --- Wat nu? Advies voor de Radar én de Stalmanager --- */
+const pn = h => { const p = horseParts(h); return ((p.stal ? p.stal + ' ' : '') + p.base).trim(); };
+function slotData(b){
+  const g = group(b), pool = dekPool(b), mine = myStallions(b).filter(h => !h.retired && !h.gone && !h.dead);
+  const others = pool.filter(h => !isMineSt(h) && !mine.includes(h)), allOpen = others.concat(mine);
+  const mares = g.F.filter(f => known(f.k, G-1)), open = {};
+  mares.forEach(f => { const d = dekForMare(f.k, allOpen); open[f.k] = {n: d.free.length + d.maybe.length, set: new Set(d.free.concat(d.maybe))}; });
+  return mine.map(h => {
+    if(!known(h.key, G-1) || !mares.length) return {h, kind:'unk', players:[], n:0};
+    const fits = mares.filter(f => open[f.k].set.has(h.key)), key = fits.filter(f => open[f.k].n <= 3), L = key.length ? key : fits;
+    return {h, kind: key.length ? 'key' : fits.length ? 'some' : 'none', players: [...new Set(L.map(f => f.e.owner))], n: L.length};
+  });
+}
+function buyData(b, D){
+  const lows = ['M','F'].map(x => D.T[x] && D.T[x].low).filter(v => v!=null); if(!lows.length) return [];
+  const low = Math.min(...lows), out = [];
+  for(const r of D.rows){
+    if(r.x.sex!=='M' || (r.foal!=null && r.foal >= low)) continue;
+    const c = [];
+    for(const h of Object.values(S.horses)){
+      if(h.virtual || h.retired || h.gone || h.dead || h.sex!=='F' || !h.breed || !sameBreed(h.breed, b) || h.mine || h.ownerMe) continue;
+      const sh = hSum(h); if(sh==null) continue;
+      const foal = (r.sx + sh)/2 + D.gain; if(foal < low) continue;
+      const pr = pairLoose(r.x.key, h.key); if(r2(pr.coi) > 0) continue;
+      c.push({h, sh, foal, sure: pr.sure});
+    }
+    c.sort((a, z) => (z.sure - a.sure) || z.foal - a.foal);
+    if(c.length) out.push({st: r.x, now: r.foal, low, cands: c.slice(0, 5), more: c.length});
+  }
+  return out;
+}
+function buildAdvice(){
+  PC = {}; PL = {};
+  const A = {app:'inteelt-radar-advies', v:1, made:new Date().toISOString(), breeds:[], todo:[], horses:{}};
+  const H = h => { const k = h.id ? 'id:' + h.id : 'n:' + nameKey(pn(h)); const p = horseParts(h);
+    return A.horses[k] = A.horses[k] || {hnid: h.id || null, name: pn(h), base: p.base, stal: p.stal || '', sex: h.sex, breed: h.breed, lines: [], tags: []}; };
+  const gw = n => n==null ? null : n===Infinity ? 'nog niet in zicht' : n===1 ? 'dit veulen' : n + ' generaties';
+  const who = o => o.own ? 'van jou' : (o.p.owner || '?');
+  for(const b of Object.keys(S.snaps)){
+    if(!latestSnap(b)) continue;
+    const D = routeData(b); if(!D.mineAll.length) continue;
+    A.breeds.push(b);
+    // dekken
+    const go = D.rows.filter(r => r.x.sex==='F' && r.best && r.gLow===1).slice(0, 5);
+    go.forEach(r => A.todo.push({k:'dek', breed:b, hnid: r.x.id || null, txt: `Dek ${pn(r.x)} met ${pn(r.best.p)} (${who(r.best)}): veulen ±${f1(r.foal)}, haalt de top 10${r.best.sure ? '' : '. Stamboom nog niet compleet, dus nog niet zeker zonder inteelt'}.`}));
+    D.rows.forEach(r => {
+      const e = H(r.x);
+      if(r.best){
+        e.lines.push(`Beste partner zonder inteelt: ${pn(r.best.p)} (${who(r.best)}, ${f1(r.best.sp)}) → veulen ±${f1(r.foal)}${r.best.sure ? '' : ' (stamboom niet compleet)'}.`);
+        e.lines.push(`Top 10: ${gw(r.gLow)} · nummer 1: ${gw(r.gTop)}.`);
+        if(r.x.sex==='F' && r.ownBest && r.ownBest!==r.best) e.lines.push(`Beste van jezelf: ${pn(r.ownBest.p)} → ±${f1(r.ownBest.foal)}.`);
+        if(r.gLow===1) e.tags.push('top 10');
+      } else e.lines.push(r.x.sex==='F' ? 'Geen hengst zonder inteelt gevonden.' : 'Geen merrie van jou zonder inteelt gevonden.');
+      if(!r.known) e.lines.push('Stamboom nog niet compleet in de Radar.');
+    });
+    // slot
+    slotData(b).forEach(x => {
+      const e = H(x.h);
+      if(x.kind==='key'){ e.tags.push('dicht houden'); e.lines.push(`Dicht houden: een van de laatste opties zonder inteelt voor ${x.n} ${x.n===1?'topmerrie':'topmerries'} (${x.players.join(', ')}).`);
+        A.todo.push({k:'dicht', breed:b, hnid: x.h.id || null, txt: `Houd ${pn(x.h)} dicht: een van de laatste opties zonder inteelt voor ${x.n} ${x.n===1?'topmerrie':'topmerries'} van ${x.players.join(', ')}.`}); }
+      else if(x.kind==='some') e.lines.push(`Past bij ${x.n} ${x.n===1?'topmerrie':'topmerries'} (${x.players.join(', ')}), maar die hebben genoeg andere keus. Dicht houden helpt weinig.`);
+      else if(x.kind==='none') e.lines.push('Past bij geen enkele topmerrie zonder inteelt. Open of dicht maakt voor de top niets uit.');
+    });
+    // kopen
+    buyData(b, D).forEach(x => {
+      const c = x.cands.slice(0, 3).map(c => `${pn(c.h)} (${c.h.owner || '?'}, ${f1(c.sh)} → ±${f1(c.foal)}${c.sure ? '' : ', stamboom niet compleet'})`);
+      A.todo.push({k:'koop', breed:b, hnid: x.st.id || null, txt: `Zoek een merrie voor ${pn(x.st)}: met je eigen merries komt hij op ±${f1(x.now)}. Zonder inteelt passen bijvoorbeeld ${c.join(', ')}.`});
+      H(x.st).lines.push(`Een gekochte merrie zou helpen: ${c.join(', ')}.`);
+    });
+    // stambomen
+    const inc = D.rows.filter(r => !r.known).map(r => pn(r.x));
+    if(inc.length) A.todo.push({k:'stamboom', breed:b, txt: `Plak de uitgebreide stamboom van ${inc.join(', ')}. Dan weet ik zeker of hun beste combinaties zonder inteelt zijn.`});
+    const g = D.g, miss = [...g.M, ...g.F].filter(x => !known(x.k, G)).length;
+    if(miss) A.todo.push({k:'stamboom', breed:b, txt: `Nog ${miss} ${miss===1?'toppaard':'toppaarden'} zonder volledige stamboom. Kijk bij Stambomen nodig.`});
+  }
+  return A;
+}
+const TODO_K = {dek:['💞','Nu dekken'], dicht:['🔒','Dicht houden'], koop:['🛒','Het kopen waard'], stamboom:['🧬','Stambomen aanvullen']};
+function vNu(){
+  const A = buildAdvice();
+  if(!A.breeds.length) return `<div class="card"><h2>Wat nu?</h2><p>Ik vind nog geen paarden van jou in een ras met een toplijst.</p>
+    <p class="muted small">Verbind Dropbox met je Stalmanager, of plak bij <b>Plakken</b> de pagina's van je paarden.</p></div>`;
+  const grp = Object.keys(TODO_K).map(k => { const L = A.todo.filter(t => t.k===k); if(!L.length) return '';
+    return `<div class="card"><h2>${TODO_K[k][0]} ${TODO_K[k][1]}</h2>${L.map(t => `<div class="small" style="padding:5px 0;border-bottom:1px solid var(--line)">${A.breeds.length > 1 ? `<span class="tag">${esc(t.breed)}</span> ` : ''}${esc(t.txt)}</div>`).join('')}</div>`; }).join('');
+  const hs = Object.values(A.horses).sort((a, z) => (z.tags.length - a.tags.length) || a.name.localeCompare(z.name));
+  return `<div class="card"><h2>Wat nu?</h2>
+    <p class="muted small" style="margin:0">De belangrijkste stappen voor jouw doel: zuivere lijnen zonder inteelt, en de top halen. ${dbxConnected() ? 'Dit advies staat ook in je Stalmanager, bij het paard en bij Fokken.' : 'Verbind Dropbox, dan zie je dit advies ook in je Stalmanager, bij het paard en bij Fokken.'}</p></div>
+  ${grp || '<div class="card"><p>Nu niets te doen.</p></div>'}
+  <details class="card"><summary style="cursor:pointer"><b>Per paard</b> <span class="muted small">(${hs.length})</span></summary>
+    ${hs.map(e => `<div style="padding:8px 0;border-bottom:1px solid var(--line)"><b>${e.sex==='M'?'♂':'♀'} ${esc(e.name)}</b>${e.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}${e.lines.map(l => `<div class="small">${esc(l)}</div>`).join('')}</div>`).join('')}
+  </details>`;
+}
+
 /* --- Inteelt die de top accepteert --- */
 function setTopCoi(v){ S.topCoi = parseFloat(v) || 0; saveState(); PC = {}; PL = {}; refreshSnapStats(S.breed); render(); }
 function limCard(){
@@ -1455,8 +1549,9 @@ function gensTo(foal, target, gain){
   if(!(gain > 0)) return Infinity;
   return 1 + Math.ceil((target - foal) / gain - 1e-9);
 }
-function vRoute(){
-  const b = S.breed, g = group(b), sn = latestSnap(b), RG = routeGain(b), gain = RG.g;
+function routeData(b){
+  b = b || S.breed;
+  const g = group(b), RG = routeGain(b), gain = RG.g;
   const sumE = x => (x.h && hSum(x.h)) || sdgSum(x.e.sdg);
   const thr = sx => { const xs = g[sx].map(sumE).filter(Boolean); return xs.length ? {low: Math.min(...xs), top: Math.max(...xs)} : null; };
   const T = {M: thr('M'), F: thr('F')};
@@ -1467,8 +1562,6 @@ function vRoute(){
   const pub = dekPool(b).filter(h => !isMineSt(h) && !mineAll.includes(h) && hSum(h)!=null);
   const pubOwners = {}; pub.forEach(h => { const o = h.owner || '?'; (pubOwners[o] = pubOwners[o] || {o, n:0, max:0}); pubOwners[o].n++; pubOwners[o].max = Math.max(pubOwners[o].max, hSum(h)); });
   const pubOk = pub.filter(h => !skip[h.owner || '?']);
-  if(!mineAll.length) return `<div class="card"><h2>Route naar de top · ${esc(b)}</h2><p>Ik vind nog geen ${esc(b)} van jou met SDG.</p>
-    <p class="muted small">Verbind Dropbox met je Stalmanager, of plak bij <b>Plakken</b> de pagina's van je paarden en de pagina Merrie dekken.</p></div>`;
   const rows = mineAll.map(x => {
     const sx = hSum(x), cands = x.sex==='F' ? [...myStal, ...pubOk] : myMares;
     const ok = [];
@@ -1486,6 +1579,12 @@ function vRoute(){
     return {x, sx, ok, best, bestAny, ownBest, foal, known: known(x.key, G-1),
       gLow: foal==null ? null : gensTo(foal, tgt('low'), gain), gTop: foal==null || tgt('top')==null ? null : gensTo(foal, tgt('top') + 0.05, gain)};
   }).sort((a, c) => (c.foal ?? -1) - (a.foal ?? -1) || c.sx - a.sx);
+  return {b, g, RG, gain, T, rows, mineAll, pubOwners, skip};
+}
+function vRoute(){
+  const b = S.breed, D = routeData(b), {g, RG, gain, T, rows, mineAll, pubOwners, skip} = D;
+  if(!mineAll.length) return `<div class="card"><h2>Route naar de top · ${esc(b)}</h2><p>Ik vind nog geen ${esc(b)} van jou met SDG.</p>
+    <p class="muted small">Verbind Dropbox met je Stalmanager, of plak bij <b>Plakken</b> de pagina's van je paarden en de pagina Merrie dekken.</p></div>`;
   const gTxt = n => n==null ? '–' : n===Infinity ? 'niet' : n===1 ? '<span class="pill coi0">dit veulen</span>' : `${n} generaties`;
   const pName = o => `<span class="click" onclick="event.stopPropagation();showHorse(${jsq(o.p.key)})">${o.p.sex==='M'?'♂':'♀'} ${lblH(o.p)}</span> <span class="muted small">${f1(o.sp)}${o.own ? ' · van jou' : ' · ' + esc(o.p.owner||'')}${o.sure ? '' : ' · stamboom niet compleet'}</span>`;
   const bestRow = rows.find(r => r.foal!=null);
@@ -1826,7 +1925,8 @@ document.addEventListener('keydown', e => { if(e.key==='Escape') closeModal(); }
 
 /* ===== Dropbox (zelfde Dropbox-app als de Stalmanager) ===== */
 const DBX_KEY = 'kjix20vl6p7ds71', DBX_TOK = 'ir_dbx_tokens', DBX_VER = 'ir_dbx_verifier';
-const SM_PATH = '/horse-nation-stalmanagement.json', IR_PATH = '/inteelt-radar.json';
+const SM_PATH = '/horse-nation-stalmanagement.json', IR_PATH = '/inteelt-radar.json', ADV_PATH = '/inteelt-radar-advies.json';
+async function dbxAdvice(){ try{ await dbxUpload(ADV_PATH, buildAdvice()); }catch(e){} }
 let dbxState = {busy:false, msg:'', last:null, err:false}, dbxTimer = null;
 const inFrame = (() => { try{ return window.self !== window.top; }catch(e){ return true; } })();
 const redirectUri = () => location.origin + location.pathname;
@@ -1876,6 +1976,7 @@ async function dbxSync(){
     else info = 'Geen Stalmanager-bestand gevonden in Dropbox.';
     saveState(true);
     await dbxUpload(IR_PATH, S);
+    await dbxAdvice();
     dbxState = Object.assign(dbxState, {busy:false, msg:info, last:new Date(), err:false});
   }catch(e){ dbxState = Object.assign(dbxState, {busy:false, msg:e.message, err:true}); }
   render();
@@ -1883,7 +1984,7 @@ async function dbxSync(){
 function dbxQueue(){
   if(!dbxConnected()) return;
   clearTimeout(dbxTimer);
-  dbxTimer = setTimeout(async () => { try{ await dbxUpload(IR_PATH, S); dbxState.last = new Date(); dbxState.err = false; }catch(e){ dbxState.msg = e.message; dbxState.err = true; } if(tab==='plak') render(); }, 1500);
+  dbxTimer = setTimeout(async () => { try{ await dbxUpload(IR_PATH, S); await dbxAdvice(); dbxState.last = new Date(); dbxState.err = false; }catch(e){ dbxState.msg = e.message; dbxState.err = true; } if(tab==='plak') render(); }, 1500);
 }
 function dbxDisconnect(){ dbxSetTokens(null); dbxState = {busy:false, msg:'', last:null, err:false}; render(); }
 function dbxCard(){

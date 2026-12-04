@@ -7,6 +7,7 @@ Een losse web app die laat zien hoe de inteelt in de top van een ras zich ontwik
 2. Plak de pagina **Merrie dekken** met alle hengsten van een ras (scroll tot "Alle hengsten geladen"). De app leest per hengst of hij openbaar, privé, niet beschikbaar of voor eigen gebruik is.
 3. Plak daarna per toppaard de stamboompagina. De app ziet zelf of het een toplijst of een stamboom is.
 3. Bekijk de tabbladen:
+   - **Wat nu?**: de belangrijkste stappen op een rij: welke merries je nu het beste kunt dekken (en met wie), welke hengsten je dicht houdt, welke merrie het kopen waard is, en welke stambomen nog ontbreken. Met Dropbox verbonden schrijft de Radar dit advies ook naar `inteelt-radar-advies.json`, zodat de Stalmanager (vanaf versie 2026-12-04a) het laat zien bij het paard en bij Fokken.
    - **Toplijst**: inteelt, unieke voorouders en inteeltvrije partners per toppaard.
    - **Combinaties**: inteelt van het veulen voor elke tophengst × topmerrie.
    - **Voorouders**: welke paarden in veel toppaarden terugkomen.
