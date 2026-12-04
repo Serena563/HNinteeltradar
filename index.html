@@ -210,15 +210,27 @@ function parsePedigree(text){
       if(p){ if(n.sex==='M') p.sire = n; else p.dam = n; }
       stack.push(n);
     }
+  } else if(typeof window!=='undefined' && window.__pasteDepths && window.__pasteDepths.length===nodes.length){
+    // inspringing ging verloren bij het plakken, maar de opbouw zat in de gekopieerde pagina
+    const D = window.__pasteDepths, min = Math.min(...D);
+    nodes.forEach((n, i) => n.depth = D[i] - min);
+    const stack = [];
+    for(const n of nodes){
+      while(stack.length && stack[stack.length-1].depth >= n.depth) stack.pop();
+      const p = stack[stack.length-1];
+      if(p){ if(n.sex==='M') p.sire = n; else p.dam = n; }
+      stack.push(n);
+    }
   } else {
-    // geen inspringing: uitgaan van een volledige stamboom in volgorde vader–moeder
+    // geen inspringing: de volgorde is altijd paard, vader(lijn), moeder(lijn).
+    // Komt na een paard een hengst, dan is dat zijn vader; komt er een merrie, dan heeft hij geen (bekende) ouders.
     let i = 0;
     (function rec(d){
       const n = nodes[i++]; if(!n) return null; n.depth = d;
-      if(d < G){ for(const c of [rec(d+1), rec(d+1)]){ if(!c) continue; if(c.sex==='M') n.sire=c; else n.dam=c; } }
+      if(d < G && nodes[i] && nodes[i].sex==='M'){ n.sire = rec(d+1); if(nodes[i] && nodes[i].sex==='F') n.dam = rec(d+1); }
       return n;
     })(0);
-    if(nodes.length !== 31) warn = 'Deze stamboom had geen inspringing, en hij is niet compleet. Ik weet daardoor niet zeker wie bij wie hoort. Kopieer hem zo mogelijk vanaf de computer.';
+    if(i < nodes.length) warn = 'Bij het plakken is de inspringing weggevallen en ik kon de stamboom niet helemaal volgen. Kopieer de stamboompagina opnieuw en plak met Ctrl/Cmd+V (niet als platte tekst).';
   }
   return {nodes, root:nodes[0], warn};
 }
@@ -789,6 +801,13 @@ document.addEventListener('paste', e => {
   try{
     const html = e.clipboardData && e.clipboardData.getData('text/html'); if(!html) return;
     const doc = new DOMParser().parseFromString(html, 'text/html');
+    const depths = [];
+    doc.querySelectorAll('li a[href*="/horses/"]').forEach(a => {
+      const li = a.closest('li'); if(!li || li.__seen) return; li.__seen = 1;
+      let d = 0, x = li; while((x = x.parentElement && x.parentElement.closest('li'))) d++;
+      depths.push(d);
+    });
+    window.__pasteDepths = depths.length ? depths : null;
     let prevUser = null;
     doc.querySelectorAll('a[href]').forEach(a => {
       const href = a.getAttribute('href') || '', t = (a.textContent||'').trim();
@@ -821,7 +840,7 @@ function applyPasteLinks(){
 function doPaste(){
   const text = document.getElementById('paste').value;
   const type = detectType(text);
-  setTimeout(() => { const n = applyPasteLinks(); if(n){ saveState(); if(lastMsg) lastMsg.html += `\n${n} paarden kregen een paardnummer.`; render(); } }, 0);
+  setTimeout(() => { window.__pasteDepths = null; const n = applyPasteLinks(); if(n){ saveState(); if(lastMsg) lastMsg.html += `\n${n} paarden kregen een paardnummer.`; render(); } }, 0);
   if(!type){ lastMsg = {err:true, html:'Ik herken dit niet als toplijst of stamboom.'}; return render(); }
   if(type==='json'){
     let obj; try{ obj = JSON.parse(text); }catch(e){ lastMsg = {err:true, html:'Dit lijkt op een backup, maar ik kan hem niet lezen.'}; return render(); }
