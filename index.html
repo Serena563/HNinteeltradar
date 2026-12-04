@@ -157,6 +157,7 @@ function keyFor(id, display){
 /* --- soort plaktekst herkennen --- */
 function detectType(text){
   if(/^\s*\{/.test(text)) return 'json';
+  if(/Merrie laten dekken|Beschikbare hengsten|Alle hengsten geladen/.test(text) && /\t(Openbaar|Privé|Niet beschikbaar|Eigen gebruik)\s*$/m.test(text)) return 'dek';
   if(/^\s*Eigenschappen\s*$/m.test(text) && /^\s*(Ras|Geslacht)(\t|\s{2,})/m.test(text)) return 'horse';
   if(/Stamboom van/i.test(text) || /^\s*[*\-•]?\s*[♂♀].*\/horses\/\d+/m.test(text)) return 'ped';
   if(/Kies een ras|Top 10 levende|Gemiddelde SDG van dit ras/i.test(text)) return 'top';
@@ -380,6 +381,52 @@ function readJsonData(obj){
   return null;
 }
 
+/* --- Merrie dekken: alle hengsten met hun dekstatus --- */
+const DEK_STATUS = [['open','Openbaar'],['prive','Privé'],['nee','Niet beschikbaar'],['eigen','Eigen gebruik']];
+function dekStatusOf(t){ t = String(t||''); return /openbaar/i.test(t) ? 'open' : /priv/i.test(t) ? 'prive' : /eigen gebruik/i.test(t) ? 'eigen' : /niet beschikbaar/i.test(t) ? 'nee' : 'anders'; }
+function parseDekPage(text){
+  const L = text.replace(/\r/g,'').split('\n'), rows = [];
+  for(let i = 0; i < L.length; i++){
+    const c = L[i].split('\t'); if(c.length < 4 || /[♂♀]/.test(L[i])) continue;
+    const sm = L[i].match(/S\s*([\d.,]+)\s*D\s*([\d.,]+)\s*G\s*([\d.,]+)/); if(!sm) continue;
+    let coi = null, owner = '', status = '';
+    for(let j = i+1; j < L.length && j <= i+4; j++){
+      if(L[j].split('\t').length >= 4 && /S\s*[\d.,]+\s*D/.test(L[j])) break;
+      const pm = L[j].match(/^\s*([\d.,]+)%\t(?:([\d.,]+)%\t)?([^\t]*)\t([^\t]*)/);
+      if(pm){ coi = num(pm[1]); owner = pm[3].trim(); status = pm[4].trim(); break; }
+    }
+    if(!owner && coi===null) continue;
+    const f = x => parseFloat(String(x).replace(',','.'));
+    rows.push({display:c[0].trim(), breed:(c[1]||'').trim(), sdg:{s:f(sm[1]), d:f(sm[2]), g:f(sm[3])}, coi, owner, status:dekStatusOf(status)});
+  }
+  return rows.length ? {rows, all:/Alle hengsten geladen/.test(text)} : null;
+}
+function applyDekPage(D){
+  const used = new Set(), breeds = {}, td = today();
+  for(const r of D.rows){
+    let k = findOrCreate(r.display, 'M', r.breed);
+    if(used.has(k)){ // twee hengsten met dezelfde naam: apart houden op SDG
+      const alt = 'n:' + nameKey(r.display) + '~' + Math.round(sdgSum(r.sdg)*10);
+      if(!S.horses[alt]) S.horses[alt] = {key:alt, name:r.display};
+      k = alt;
+    }
+    used.add(k);
+    const h = S.horses[k];
+    h.name = h.name || r.display; h.sex = 'M'; h.breed = r.breed || h.breed; h.sdg = r.sdg;
+    if(r.coi!=null) h.gameCOI = r.coi;
+    if(/^jij$/i.test(r.owner)){ h.ownerMe = true; h.mine = true; } else { h.owner = r.owner; delete h.ownerMe; }
+    h.dekStatus = r.status; h.dekSeen = td;
+    const bk = breedKey(r.breed); (breeds[bk] = breeds[bk] || {name:r.breed, n:0, c:{}, mine:0, mineOpen:0});
+    const B = breeds[bk]; B.n++; B.c[r.status] = (B.c[r.status]||0) + 1; if(h.ownerMe){ B.mine++; if(r.status==='open') B.mineOpen++; }
+  }
+  S.dekLists = S.dekLists || {};
+  for(const bk in breeds){
+    if(D.all) for(const k in S.horses){ const h = S.horses[k]; if(h.dekStatus && h.dekSeen!==td && breedKey(h.breed)===bk){ delete h.dekStatus; } }
+    S.dekLists[bk] = {date:td, n:breeds[bk].n, c:breeds[bk].c, name:breeds[bk].name};
+  }
+  return Object.values(breeds);
+}
+
 /* --- paardpagina inlezen (dekkingen en verwachte veulens) --- */
 function parseHorsePage(text){
   const R = text.replace(/\r/g,'').split('\n'), L = R.map(l => l.replace(LINK,'$1')), T = L.map(x => x.trim());
@@ -592,7 +639,13 @@ function ancestorStats(g){
 }
 /* --- dekaanbod: wat als jouw hengsten niet meer meedoen --- */
 const sameBreed = (a, b) => plain(a).toLowerCase() === plain(b).toLowerCase();
-function dekPool(b){ return Object.values(S.horses).filter(h => !h.virtual && h.sex==='M' && (h.dek || h.mineDek || h.dekOpen) && sameBreed(h.breed, b)); }
+const isMineSt = h => !!(h && (h.ownerMe || h.mineDek));
+const breedKey = b => plain(b).toLowerCase();
+function dekPool(b){
+  const L = (S.dekLists||{})[breedKey(b)];
+  if(L) return Object.values(S.horses).filter(h => !h.virtual && h.sex==='M' && sameBreed(h.breed, b) && (h.dekStatus==='open' || (S.countPrive && h.dekStatus==='prive')));
+  return Object.values(S.horses).filter(h => !h.virtual && h.sex==='M' && (h.dek || h.mineDek || h.dekOpen) && sameBreed(h.breed, b));
+}
 let PL = {};
 function pairLoose(s, d){ // ook met onvolledige stamboom: >0 is zeker, 0 is alleen zeker als alles bekend is
   const ck = s+'|'+d; if(ck in PL) return PL[ck];
@@ -604,8 +657,8 @@ function dekForMare(fk, pool){
     if(st.key===fk) continue;
     const r = pairLoose(st.key, fk);
     if(r2(r.coi) > 0) continue;
-    if(r.sure){ res.free.push(st.key); if(st.mineDek) res.mineFree++; }
-    else { res.maybe.push(st.key); if(st.mineDek) res.mineMaybe++; }
+    if(r.sure){ res.free.push(st.key); if(isMineSt(st)) res.mineFree++; }
+    else { res.maybe.push(st.key); if(isMineSt(st)) res.mineMaybe++; }
   }
   res.without = res.free.length - res.mineFree;
   res.withoutMaybe = res.maybe.length - res.mineMaybe;
@@ -615,7 +668,7 @@ function dekStats(b, g){
   const pool = dekPool(b);
   const rows = g.F.map(f => ({f, ok: known(f.k, G-1), d: dekForMare(f.k, pool)}));
   const okRows = rows.filter(r => r.ok);
-  return {pool, mine: pool.filter(h => h.mineDek), rows,
+  return {pool, mine: pool.filter(isMineSt), rows,
     known: okRows.length,
     stuckWith: okRows.filter(r => r.d.free.length===0 && r.d.maybe.length===0).length,
     stuckWithout: okRows.filter(r => r.d.without===0 && r.d.withoutMaybe===0).length};
@@ -665,7 +718,7 @@ function vPlak(){
   return `
   <div class="card">
     <h2>Plak een pagina uit Horse Nation</h2>
-    <p class="muted small">Een toplijst (Statistieken → Toplijsten → Per ras), de stamboom van een paard, of de pagina van een paard (voor dekkingen en verwachte veulens). De app ziet zelf welke het is.</p>
+    <p class="muted small">Een toplijst (Statistieken → Toplijsten → Per ras), de stamboom van een paard, de pagina van een paard (voor dekkingen en verwachte veulens), of Merrie dekken met alle hengsten (voor wie openbaar, privé of niet beschikbaar is). De app ziet zelf welke het is.</p>
     <textarea id="paste" placeholder="Plak hier…"></textarea>
     <div class="row"><button class="btn" onclick="doPaste()">Inlezen</button><button class="btn ghost" onclick="document.getElementById('paste').value=''">Leegmaken</button></div>
     ${lastMsg ? `<div class="msg ${lastMsg.err?'err':''}">${lastMsg.html}</div>` : ''}
@@ -707,6 +760,15 @@ function doPaste(){
   if(type==='json'){
     let obj; try{ obj = JSON.parse(text); }catch(e){ lastMsg = {err:true, html:'Dit lijkt op een backup, maar ik kan hem niet lezen.'}; return render(); }
     handleJson(obj); document.getElementById('paste').value = ''; return render();
+  }
+  if(type==='dek'){
+    const D = parseDekPage(text);
+    if(!D){ lastMsg = {err:true, html:'Ik kon de hengsten op deze pagina niet lezen.'}; return render(); }
+    const B = applyDekPage(D); Object.keys(S.snaps).forEach(refreshSnapStats); saveState(); PC = {}; PL = {};
+    lastMsg = {html: B.map(b => `Merrie dekken ingelezen: <b>${b.n}</b> ${esc(b.name)}-hengsten.\n` +
+      DEK_STATUS.filter(([k]) => b.c[k]).map(([k,l]) => `${l}: ${b.c[k]}`).join(' · ') +
+      `\nVan jou: ${b.mine}, waarvan ${b.mineOpen} openbaar.`).join('\n\n') + (D.all ? '' : '\n\nLet op: niet alle hengsten waren geladen. Scroll op die pagina helemaal naar beneden tot "Alle hengsten geladen" en kopieer dan.')};
+    document.getElementById('paste').value = ''; return render();
   }
   if(type==='horse'){
     const o = parseHorsePage(text);
@@ -895,9 +957,14 @@ function vStal(){
 const isMyBlood = h => h && (h.mine || (S.myStal && h.stal && h.stal.toLowerCase()===S.myStal.toLowerCase()) || (S.myStal && splitName(h.name).stal && splitName(h.name).stal.toLowerCase()===S.myStal.toLowerCase()));
 function vDek(){
   const g = group(S.breed), ds = dekStats(S.breed, g);
-  if(!ds.pool.length) return `<div class="card"><h2>Zonder mijn hengsten</h2>
+  const DL = (S.dekLists||{})[breedKey(S.breed)];
+  const statusCard = DL ? `<div class="card"><h2>Dekhengsten ${esc(S.breed)} <span class="muted small">(Merrie dekken van ${esc(DL.date)})</span></h2>
+    <div class="stats">${DEK_STATUS.map(([k,l]) => `<div class="stat"><span class="muted small">${l}</span><b>${DL.c[k]||0}</b></div>`).join('')}</div>
+    <label class="small" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" ${S.countPrive?'checked':''} onchange="S.countPrive=this.checked;saveState();refreshSnapStats(S.breed);render()"> Privé-hengsten ook meetellen als keus</label>
+    <p class="muted small" style="margin:6px 0 0">Alleen openbare hengsten tellen als keus voor andere spelers${S.countPrive ? ', plus de privé-hengsten' : ''}. Niet beschikbaar en eigen gebruik tellen niet mee.</p></div>` : '';
+  if(!ds.pool.length) return statusCard + `<div class="card"><h2>Zonder mijn hengsten</h2>
     <p>Ik heb nog geen dekhengsten voor ${esc(S.breed)}.</p>
-    <p class="muted small">De dekhengsten komen uit je Stalmanager: de paarden die je daar via <b>Merrie dekken</b> hebt geplakt, en je eigen hengsten met de status ❤️ Actief als dekhengst. Verbind Dropbox of lees een Stalmanager-backup in bij <b>Plakken</b>.</p></div>`;
+    <p class="muted small">Plak bij <b>Plakken</b> de pagina <b>Merrie dekken</b> met alle hengsten van dit ras. Of: de dekhengsten komen uit je Stalmanager: de paarden die je daar via <b>Merrie dekken</b> hebt geplakt, en je eigen hengsten met de status ❤️ Actief als dekhengst. Verbind Dropbox of lees een Stalmanager-backup in bij <b>Plakken</b>.</p></div>`;
   const cnt = (a, b) => `${a}${b ? ` <span class="muted small">+${b}?</span>` : ''}`;
   const st = d => (d.without===0 && d.withoutMaybe===0) ? (d.free.length+d.maybe.length ? '<span class="pill coi3">vast zonder jou</span>' : '<span class="pill coi3">vast</span>')
     : (d.without + d.withoutMaybe <= 2) ? '<span class="pill coi2">krap zonder jou</span>' : '<span class="pill coi0">genoeg keus</span>';
@@ -905,16 +972,18 @@ function vDek(){
   ds.rows.filter(r => r.ok).forEach(r => { const o = r.f.e.owner; const x = byOwner[o] = byOwner[o] || {owner:o, n:0, stuck:0, dep:0}; x.n++; if(r.d.without===0 && r.d.withoutMaybe===0) x.stuck++; x.dep += r.d.mineFree + r.d.mineMaybe; });
   const anc = ancestorStats(g).list.filter(a => isMyBlood(S.horses[a.key]));
   const nTop = ancestorStats(g).n;
-  return `
+  const noPed = ds.pool.filter(h => !known(h.key, G-1));
+  return statusCard + `
   <div class="card">
     <h2>Als jouw hengsten niet meer meedoen · ${esc(S.breed)}</h2>
     <div class="stats">
-      <div class="stat"><span class="muted small">Dekhengsten in het aanbod</span><b>${ds.pool.length}</b><span class="muted small">waarvan ${ds.mine.length} van jou</span></div>
+      <div class="stat"><span class="muted small">Dekhengsten in het aanbod</span><b>${ds.pool.length}</b><span class="muted small">waarvan ${ds.mine.length} van jou${noPed.length ? ` · van ${noPed.length} mist de stamboom` : ''}</span></div>
       <div class="stat"><span class="muted small">Topmerries zonder inteeltvrije hengst</span><b>${ds.known ? `${ds.stuckWith} van ${ds.known}` : '–'}</b><span class="muted small">met jouw hengsten erbij${ds.known < ds.rows.length ? ` · ${ds.rows.length-ds.known} zonder stamboom` : ''}</span></div>
       <div class="stat"><span class="muted small">…en zonder jouw hengsten</span><b>${ds.known ? `${ds.stuckWithout} van ${ds.known}` : '–'}</b></div>
     </div>
-    <p class="muted small" style="margin:10px 0 0">Het aanbod is wat je in de Stalmanager hebt staan als dekhengst (Merrie dekken), plus je eigen hengsten met ❤️. Een getal met <b>+?</b> zijn hengsten waarvan de stamboom niet compleet is: tot nu toe geen gedeelde voorouders, maar zeker weten kan pas met de hele stamboom.</p>
+    <p class="muted small" style="margin:10px 0 0">${DL ? 'Het aanbod zijn de hengsten die openbaar ter dekking staan.' : 'Het aanbod is wat je in de Stalmanager hebt staan als dekhengst (Merrie dekken), plus je eigen hengsten met ❤️.'} Een getal met <b>+?</b> zijn hengsten waarvan de stamboom niet compleet is: tot nu toe geen gedeelde voorouders, maar zeker weten kan pas met de hele stamboom.</p>
   </div>
+  ${noPed.length ? `<details class="card"><summary class="small" style="cursor:pointer">Openbare hengsten zonder (volledige) stamboom: ${noPed.length}</summary><p class="muted small">Plak hun uitgebreide stamboom, of zet ze met stamboom in je Stalmanager. Dan worden de <b>+?</b> getallen zeker.</p>${noPed.sort((a,b)=>sdgSum(b.sdg)-sdgSum(a.sdg)).map(h => `<div class="small">♂ ${lblH(h)} <span class="muted">${esc(h.ownerMe ? 'jij' : h.owner||'')} · ${sdgTxt(h.sdg)}</span></div>`).join('')}</details>` : ''}
   <div class="card"><h2>Per topmerrie</h2><div class="tw"><table>
     <tr><th>Merrie</th><th>Eigenaar</th><th class="n">Inteeltvrije hengsten</th><th class="n">Waarvan van jou</th><th class="n">Zonder jou</th><th>Stand</th></tr>
     ${ds.rows.map(r => `<tr class="click" onclick="showHorse('${esc(r.f.k)}')">
@@ -980,7 +1049,7 @@ function vToekomst(){
       <tr><th>Verwacht</th><th>Vader</th><th>Moeder</th><th class="n">Inteelt veulen</th><th class="n">SDG ± </th><th class="n">Later 0% met dekhengsten</th><th class="n">…zonder jou</th><th class="n">Later 0% met topmerries</th></tr>
       ${rows.map(r => `<tr>
         <td class="muted">${r.f.c.date ? esc(r.f.c.date.slice(8)+'-'+r.f.c.date.slice(5,7)) : '–'}</td>
-        <td>${nm(r.f.c.sire)}${S.horses[r.f.c.sire] && S.horses[r.f.c.sire].mineDek ? '<span class="tag">van jou</span>' : ''}</td>
+        <td>${nm(r.f.c.sire)}${S.horses[r.f.c.sire] && isMineSt(S.horses[r.f.c.sire]) ? '<span class="tag">van jou</span>' : ''}</td>
         <td>${nm(r.f.c.dam)}</td>
         <td class="n">${coiCell(r)}</td>
         <td class="n">${r.sdg ? r.sdg.toFixed(1).replace('.',',') : '–'}</td>
@@ -1092,7 +1161,7 @@ function showHorse(k){
   if(h.sex==='F' && h.breed && known(k, G-1)){
     const pool = dekPool(h.breed);
     if(pool.length){
-      const d = dekForMare(k, pool), item = sk => { const x = S.horses[sk]; return `<div>♂ ${lblH(x)}${x.mineDek ? '<span class="tag">van jou</span>' : ''} <span class="muted small">${esc(x.owner||'')} · ${sdgTxt(x.sdg)}</span></div>`; };
+      const d = dekForMare(k, pool), item = sk => { const x = S.horses[sk]; return `<div>♂ ${lblH(x)}${isMineSt(x) ? '<span class="tag">van jou</span>' : ''} <span class="muted small">${esc(x.owner||'')} · ${sdgTxt(x.sdg)}</span></div>`; };
       dekHtml = `<h2 style="margin-top:16px">Inteeltvrije dekhengsten in het aanbod</h2>
         ${d.free.length ? d.free.map(item).join('') : '<p class="muted">Geen enkele die zeker inteeltvrij is.</p>'}
         ${d.maybe.length ? `<p class="muted small" style="margin:10px 0 4px">Stamboom niet compleet, nog geen gedeelde voorouders gevonden:</p>${d.maybe.map(item).join('')}` : ''}`;

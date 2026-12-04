@@ -4,7 +4,8 @@ Een losse web app die laat zien hoe de inteelt in de top van een ras zich ontwik
 
 ## Gebruik
 1. **Plakken**: plak de toplijst van een ras (Statistieken → Toplijsten → Per ras, hele pagina kopiëren).
-2. Plak daarna per toppaard de stamboompagina. De app ziet zelf of het een toplijst of een stamboom is.
+2. Plak de pagina **Merrie dekken** met alle hengsten van een ras (scroll tot "Alle hengsten geladen"). De app leest per hengst of hij openbaar, privé, niet beschikbaar of voor eigen gebruik is.
+3. Plak daarna per toppaard de stamboompagina. De app ziet zelf of het een toplijst of een stamboom is.
 3. Bekijk de tabbladen:
    - **Toplijst**: inteelt, unieke voorouders en inteeltvrije partners per toppaard.
    - **Combinaties**: inteelt van het veulen voor elke tophengst × topmerrie.
