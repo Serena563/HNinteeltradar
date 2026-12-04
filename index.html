@@ -129,6 +129,7 @@ function keyFor(id, display){
 
 /* --- soort plaktekst herkennen --- */
 function detectType(text){
+  if(/^\s*\{/.test(text)) return 'json';
   if(/Stamboom van/i.test(text) || /^\s*[*\-•]?\s*[♂♀].*\/horses\/\d+/m.test(text)) return 'ped';
   if(/Kies een ras|Top 10 levende|Gemiddelde SDG van dit ras/i.test(text)) return 'top';
   if((text.match(/[♂♀]/g)||[]).length>=5 && /S\d+\s*D\d+\s*G\d+/.test(text)) return 'ped';
@@ -260,6 +261,67 @@ function applyTop(T){
   if(i>=0) arr[i] = Object.assign(arr[i], snap); else arr.push(snap);
   arr.sort((a,b) => a.date.localeCompare(b.date));
   S.breed = T.breed;
+}
+
+/* --- Stalmanager-backup inlezen --- */
+function smVariants(h){
+  const n = String(h.name||'').trim(), s = String(h.stalnaam||'').trim();
+  return s ? [s+n, n+s, s+' '+n, n+' '+s] : [n];
+}
+function applyStalmanager(D){
+  const all = [
+    ...(D.groups||[]).flatMap(g => g.subgroups||[]).flatMap(s => s.items||[]).filter(h => h && h.kind==='horse'),
+    ...(D.externalHorses||[])
+  ].filter(h => h && h.name && String(h.name).trim());
+  if(!all.length) return {error:'In deze Stalmanager-backup staan geen paarden.'};
+  const byInt = {};
+  for(const h of all){
+    if(h.id) byInt[h.id] = h;
+    const vs = smVariants(h);
+    let k;
+    if(h.hnid) k = keyFor(String(h.hnid), vs[0]);
+    else k = vs.map(v => S.nameIndex[nameKey(v)]).find(x => x && S.horses[x]) || keyFor(null, vs[0]);
+    vs.forEach(v => { const nk = nameKey(v); if(!S.nameIndex[nk] || !S.horses[S.nameIndex[nk]]) S.nameIndex[nk] = k; });
+  }
+  const resolve = h => h.hnid ? 'id:'+h.hnid : smVariants(h).map(v => S.nameIndex[nameKey(v)]).find(x => x && S.horses[x]);
+  const byName = nm => {
+    nm = String(nm||'').trim(); if(!nm) return null;
+    const m = nm.match(/^(.*?)\s*\((.+)\)$/);
+    const tries = m ? [m[2]+m[1], m[1]+m[2], nm] : [nm];
+    for(const t of tries){ const ex = S.nameIndex[nameKey(t)]; if(ex && S.horses[ex]) return ex; }
+    const k = keyFor(null, tries[0]); S.horses[k].name = S.horses[k].name || nm; return k;
+  };
+  const parentKey = (h, role) => {
+    const hn = role==='sire' ? h.sireHnid : h.damHnid, nm = role==='sire' ? h.sireName : h.damName;
+    if(hn){ const k = 'id:'+hn; if(!S.horses[k]){ S.horses[k] = {key:k, name:String(nm||'').trim()}; if(nm) S.nameIndex[nameKey(nm)] = S.nameIndex[nameKey(nm)] || k; } return k; }
+    const rf = role==='sire' ? h.sireRef : h.damRef;
+    if(rf && byInt[rf]) return resolve(byInt[rf]) || null;
+    return nm ? byName(nm) : null;
+  };
+  let linked = 0;
+  for(const h of all){
+    const k = resolve(h), x = S.horses[k]; if(!x) continue;
+    if(!x.name) x.name = smVariants(h)[0];
+    if(!x.sex && (h.gender==='H' || h.gender==='M')) x.sex = h.gender==='H' ? 'M' : 'F';
+    if(!x.breed && h.ras) x.breed = h.ras;
+    if(!x.sdg){ const s = parseFloat(h.sdgS), d = parseFloat(h.sdgD), g = parseFloat(h.sdgG); if(!isNaN(s) && !isNaN(d) && !isNaN(g)) x.sdg = {s, d, g}; }
+    if(x.gameCOI==null && h.coiHN!=null && h.coiHN!=='') x.gameCOI = num(h.coiHN);
+    if(h.hnid) x.id = String(h.hnid);
+    const sk = parentKey(h,'sire'), dk = parentKey(h,'dam');
+    if(sk || dk){
+      if((x.pedDepth||0) < 1){ x.sire = sk; x.dam = dk; linked++; }
+      else { if(!x.sire && sk && x.sire===undefined) x.sire = sk; if(!x.dam && dk && x.dam===undefined) x.dam = dk; }
+      x.pedDepth = Math.max(x.pedDepth||0, 1);
+    } else if(/stamboomloos/i.test(h.pedigree||'') && (x.pedDepth||0) < 1){
+      x.sire = null; x.dam = null; x.pedDepth = 99;
+    }
+  }
+  return {n: all.length, linked};
+}
+function readJsonData(obj){
+  if(obj && obj.horses && obj.snaps) return 'radar';
+  if(obj && (obj.groups || obj.externalHorses)) return 'stal';
+  return null;
 }
 
 /* --- rekenen --- */
@@ -410,6 +472,11 @@ function vPlak(){
     <p class="muted small">Zonder stamboom kan ik bij dit paard de combinaties niet uitrekenen.</p>
     ${missing.map(x => `<div>${x.e.sex==='M'?'♂':'♀'} ${esc(x.e.display)} <span class="muted small">· ${esc(x.e.owner)}</span></div>`).join('')}</div>` : ''}
   <div class="card">
+    <h2>Stambomen uit je Stalmanager</h2>
+    <p class="muted small">Maak in de Stalmanager een backup (het .json-bestand) en kies dat bestand hier. Ik neem alle ouders over die erin staan. Toppaarden waarvan de voorouders al in je Stalmanager staan, hoef je dan niet meer los te plakken.</p>
+    <div class="row"><label class="btn">Stalmanager-backup kiezen<input type="file" accept=".json,application/json" hidden onchange="importData(this)"></label></div>
+  </div>
+  <div class="card">
     <h2>Gegevens</h2>
     <p class="muted small">Alles wordt alleen in deze browser bewaard. Maak af en toe een backup, en zet die terug op een ander apparaat.</p>
     <div class="row">
@@ -423,6 +490,10 @@ function doPaste(){
   const text = document.getElementById('paste').value;
   const type = detectType(text);
   if(!type){ lastMsg = {err:true, html:'Ik herken dit niet als toplijst of stamboom.'}; return render(); }
+  if(type==='json'){
+    let obj; try{ obj = JSON.parse(text); }catch(e){ lastMsg = {err:true, html:'Dit lijkt op een backup, maar ik kan hem niet lezen.'}; return render(); }
+    handleJson(obj); document.getElementById('paste').value = ''; return render();
+  }
   if(type==='top'){
     const T = parseTop(text);
     if(T.error){ lastMsg = {err:true, html:esc(T.error)}; return render(); }
@@ -450,7 +521,22 @@ function exportData(){
 }
 function importData(inp){
   const f = inp.files[0]; if(!f) return;
-  f.text().then(t => { try{ const s = JSON.parse(t); if(!s.horses) throw 0; S = Object.assign(emptyState(), s); saveState(); lastMsg = {html:'Backup teruggezet.'}; render(); }catch(e){ lastMsg = {err:true, html:'Dit is geen geldige backup.'}; render(); } });
+  f.text().then(t => { let obj; try{ obj = JSON.parse(t); }catch(e){ obj = null; } handleJson(obj); inp.value = ''; tab = 'plak'; render(); });
+}
+function handleJson(obj){
+  const kind = readJsonData(obj);
+  if(kind==='radar'){ S = Object.assign(emptyState(), obj); saveState(); lastMsg = {html:'Backup van de Inteelt Radar teruggezet.'}; return; }
+  if(kind==='stal'){
+    const g0 = S.breed ? group(S.breed) : null, before = g0 ? [...g0.M, ...g0.F].filter(x => known(x.k, G)).length : 0;
+    const r = applyStalmanager(obj);
+    if(r.error){ lastMsg = {err:true, html:esc(r.error)}; return; }
+    Object.keys(S.snaps).forEach(refreshSnapStats); saveState(); PC = {};
+    let extra = '';
+    if(S.breed){ const g = group(S.breed), all = [...g.M, ...g.F], now = all.filter(x => known(x.k, G)).length; extra = `\nStambomen van de top (${esc(S.breed)}) compleet: ${now} van ${all.length}${now>before?` (${now-before} erbij)`:''}.`; }
+    lastMsg = {html:`${r.n} paarden uit je Stalmanager ingelezen, waarvan ${r.linked} met ouders.${extra}`};
+    return;
+  }
+  lastMsg = {err:true, html:'Ik herken dit bestand niet als Stalmanager-backup of Inteelt Radar-backup.'};
 }
 function wipe(){ if(confirm('Alle toplijsten en stambomen wissen?')){ S = emptyState(); saveState(); lastMsg = null; render(); } }
 

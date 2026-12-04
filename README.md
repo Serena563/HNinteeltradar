@@ -14,6 +14,9 @@ Een losse web app die laat zien hoe de inteelt in de top van een ras zich ontwik
 
 Inteelt wordt berekend over 4 generaties, net als in het spel.
 
+## Stalmanager
+Bij *Plakken* kun je een backup (.json) van de Stalmanager kiezen. Alle ouders die daarin staan worden overgenomen, zodat je minder stambomen los hoeft te plakken.
+
 ## Opslag
 Alles wordt alleen in de browser bewaard (localStorage). Met *Backup downloaden* en *Backup terugzetten* breng je je gegevens naar een ander apparaat.
 
