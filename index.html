@@ -97,7 +97,9 @@ function loadState(){
 function saveState(local){ if(!local) S.savedAt = Date.now(); try{ localStorage.setItem(STORE, JSON.stringify(S)); }catch(e){} if(!local && typeof dbxQueue==='function') dbxQueue(); }
 let S = loadState();
 
-const nameKey = s => (s||'').normalize('NFKC').toLowerCase().replace(/[♂♀]/g,'').replace(/\s+/g,'');
+const nameKey = s => (s||'').normalize('NFKC').toLowerCase().replace(/[♂♀✝✨†]/g,'').replace(/\s+/g,'');
+const stripMarks = s => String(s||'').replace(/\s*[✝✨†]+/g,'').trim();
+const hasCross = s => /[✝†]/.test(String(s||''));
 const num = s => parseFloat(String(s).replace(/\./g,'').replace(',','.'));
 const r2 = x => Math.round(x*100)/100;
 const fmt = x => (x==null||isNaN(x)) ? '–' : r2(x).toFixed(2).replace('.',',') + '%';
@@ -146,7 +148,7 @@ function mergeInto(oldK, newK){
   delete S.horses[oldK];
 }
 const live = k => { let i = 0; while(k && S.redirect && S.redirect[k] && i++ < 50) k = S.redirect[k]; return k; };
-const isRetired = o => /^Horse Nation/i.test(String(o||''));
+const isRetired = o => /^Horse Nation|^Verwijderde gebruiker/i.test(String(o||''));
 function setOwner(h, o){ o = String(o||'').trim(); if(!o) return; if(/^(jij|serena)$/i.test(o)){ h.ownerMe = true; h.mine = true; return; } h.owner = o; if(isRetired(o)) h.retired = true; else delete h.retired; }
 
 /* --- controle: dubbele namen, twijfel, stamboom-conflicten --- */
@@ -181,7 +183,17 @@ function addQuestion(display, cands, chosen, ctx, info){
   if(S.questions.some(q => q.sig===sig)) return;
   S.questions.push({sig, display, cands, chosen, ctx, info, date: today()});
 }
+function sameHorse(a, b){
+  a = live(a); b = live(b); const A = S.horses[a], B = S.horses[b];
+  if(!A || !B || a===b) return a===b;
+  if(A.id && B.id) return A.id===B.id;
+  if(nameKey(horseParts(A).base)!==nameKey(horseParts(B).base)) return false;
+  const sa = horseParts(A).stal, sb = horseParts(B).stal; if(sa && sb && nameKey(sa)!==nameKey(sb)) return false;
+  return matchScore(A, {sex:B.sex, breed:B.breed, sdg:B.sdg}) !== null;
+}
+function mergeSame(a, b){ a = live(a); b = live(b); if(a===b) return a; const into = S.horses[a].id ? a : S.horses[b].id ? b : a; mergeInto(into===a ? b : a, into); return into; }
 function addConflict(k, role, oldK, newK, src){
+  if(oldK && newK && sameHorse(oldK, newK)){ mergeSame(oldK, newK); return; }
   S.conflicts = S.conflicts || [];
   const sig = [k, role, oldK, newK].join('|'); if(S.conflicts.some(c => c.sig===sig)) return;
   S.conflicts.push({sig, k, role, old: oldK, neu: newK, src, date: today()});
@@ -244,7 +256,7 @@ function parsePedigree(text){
         let m; LINK.lastIndex = 0;
         while((m = LINK.exec(t))){ display += m[1]; const im = m[2].match(/\/horses\/(\d+)/); if(im){ id = im[1]; base = m[1]; } else if(/\/user\//.test(m[2])) stal = m[1]; }
       } else display = t.replace(/^(?:[*\-•]\s*)?[♂♀]\s*/,'');
-      cur = {indent, id, display:display.trim(), base, stal, sex: sm[1]==='♂'?'M':'F', info:[], sire:null, dam:null};
+      cur = {indent, id, display:stripMarks(display), base: base && stripMarks(base), stal, dead: hasCross(t), sex: sm[1]==='♂'?'M':'F', info:[], sire:null, dam:null};
       nodes.push(cur); continue;
     }
     if(cur && t) cur.info.push(t.replace(LINK,'$1'));
@@ -310,6 +322,7 @@ function applyPedigree(P, maxD){
     if(n.sdg) h.sdg = n.sdg;
     if(n.owner) setOwner(h, n.owner);
     if(n.pred) h.pred = n.pred;
+    if(n.dead){ h.gone = true; h.dead = true; }
     if(n.stal && n.base){ h.stal = plain(n.stal); h.base = n.base.trim(); learnStal(n.stal); }
     if(n.depth < maxD){
       const ns = n.sire ? K(n.sire) : null, nd = n.dam ? K(n.dam) : null;
@@ -616,6 +629,12 @@ function addCovering(sire, dam, date, breed, unconfirmed){
 // oude fouten opruimen: "(nog niet bevestigd)" in de naam, en stalnamen van één letter
 function cleanupData(){
   S.stals = (S.stals||[]).filter(x => String(x).length >= 2);
+  for(const k of Object.keys(S.horses)){ const h = S.horses[k]; if(h && h.name && /[✝✨†]/.test(h.name)){ if(hasCross(h.name)){ h.gone = true; h.dead = true; } h.name = stripMarks(h.name); if(h.base) h.base = stripMarks(h.base); } }
+  // zelfde naam, één zonder nummer en één met: samenvoegen
+  const byName = {};
+  for(const h of Object.values(S.horses)){ if(h.virtual) continue; const p = horseParts(h); (byName[nameKey((p.stal||'') + p.base)] = byName[nameKey((p.stal||'') + p.base)] || []).push(h.key); }
+  for(const ks of Object.values(byName)){ if(ks.length < 2) continue; const withId = ks.filter(k => S.horses[k] && S.horses[k].id); if(withId.length!==1) continue; ks.forEach(k => { if(S.horses[k] && !S.horses[k].id && !isDistinct(k, withId[0]) && sameHorse(k, withId[0])) mergeInto(k, withId[0]); }); }
+  (S.conflicts||[]).forEach(c => { if(!c.done && c.old && c.neu && sameHorse(c.old, c.neu)){ mergeSame(c.old, c.neu); c.done = true; } });
   for(const k of Object.keys(S.horses)){
     const h = S.horses[k]; if(!h) continue;
     if(h.stal && String(h.stal).length < 2){ delete h.stal; delete h.base; }
@@ -817,7 +836,7 @@ const sdgSum = s => s ? s.s+s.d+s.g : 0;
 const hName = k => { const h = S.horses[k]; return h ? (h.name || k) : '?'; };
 const stalTag = st => st ? `<span class="stal">${esc(st)}</span>` : '';
 const lbl = d => { const p = splitName(d); return stalTag(p.stal) + esc(p.base); };
-const lblH = h => { const p = horseParts(h); return stalTag(p.stal) + esc(p.base) + (h && !h.id && !h.virtual ? '<span class="nm" title="Gekoppeld op naam, nog zonder paardnummer">≈</span>' : '') + (h && h.retired ? '<span class="tag grey">pensioen</span>' : '') + (h && h.pedless ? '<span class="tag">stamboomloos</span>' : '') + (h && h.gone ? '<span class="tag grey">overleden</span>' : ''); };
+const lblH = h => { const p = horseParts(h); return stalTag(p.stal) + esc(p.base) + (h && !h.id && !h.virtual ? '<span class="nm" title="Gekoppeld op naam, nog zonder paardnummer">≈</span>' : '') + (h && h.retired ? `<span class="tag grey">${/^Verwijderde/i.test(h.owner||'') ? 'eigenaar verwijderd' : 'pensioen'}</span>` : '') + (h && h.pedless ? '<span class="tag">stamboomloos</span>' : '') + (h && h.dead ? ' ✝' : h && h.gone ? '<span class="tag grey">overleden</span>' : ''); };
 const txt = d => { const p = splitName(d); return (p.stal ? p.stal + ' · ' : '') + p.base; };
 const shortTxt = d => { const p = splitName(d); return (p.stal ? p.stal + ' · ' : '') + p.base.replace(/^Veulen van /i, 'v. '); };
 const TABS = [['plak','Plakken'],['nodig','Stambomen nodig'],['controle','Controle'],['top','Toplijst'],['combi','Combinaties'],['voor','Voorouders'],['stal','Stallen'],['dek','Zonder mijn hengsten'],['slot','Slot-advies'],['toekomst','Toekomst'],['verloop','Wie loopt vast']];
@@ -1024,7 +1043,7 @@ function doPaste(){
     const c = ownCOI(k);
     let check = '';
     if(c && h.gameCOI!=null) check = r2(c.coi)===r2(h.gameCOI) ? ` · klopt met het spel ✓` : ` · het spel zegt ${fmt(h.gameCOI)}`;
-    lastMsg = {err:!!P.warn, html:`Stamboom van <b>${lblH(h)}</b> ingelezen (${P.nodes.length} paarden).${L ? `\nGekoppeld aan nr. ${L.e.rank} ${L.e.sex==='M'?'♂':'♀'} in de toplijst ${esc(L.breed)}.` : `\nLet op: dit paard vind ik niet in een toplijst.`}${c?`\nBerekende inteelt: ${fmt(c.coi)}${check}`:''}${P.warn?'\n\n'+esc(P.warn):''}`};
+    lastMsg = {err:!!P.warn, html:`Stamboom van <b>${lblH(h)}</b> ingelezen (${P.nodes.length} paarden).${L ? `\nGekoppeld aan nr. ${L.e.rank} ${L.e.sex==='M'?'♂':'♀'} in de toplijst ${esc(L.breed)}.` : ''}${c?`\nBerekende inteelt: ${fmt(c.coi)}${check}`:''}${P.warn?'\n\n'+esc(P.warn):''}`};
   }
   document.getElementById('paste').value = '';
   render();
@@ -1276,7 +1295,7 @@ function vControle(){
   <div class="card"><h2>Controle</h2><p class="muted small" style="margin:0">Paarden met een paardnummer (zonder <span class="nm">≈</span>) zijn altijd zeker. Paarden met <span class="nm">≈</span> zijn op naam gekoppeld, met een controle op geslacht, ras en SDG. Past dat niet, dan maakt de app er een apart paard van. Paarden van Horse Nation staan met pensioen: ze tellen mee in stambomen, maar niet als dekhengst of keus.</p>
   ${lastMsg && tab==='controle' ? `<div class="msg ${lastMsg.err?'err':''}">${lastMsg.html}</div>` : ''}</div>
   <div class="card"><h2>Twijfelgevallen <span class="muted small">(${qs.length})</span></h2><p class="muted small" style="margin:0 0 6px">Een naam die bij meer paarden past. De app koos er een; klopt die niet, kies dan de goede.</p>${qHtml}</div>
-  <div class="card"><h2>Stamboom-conflicten <span class="muted small">(${cs.length})</span></h2><p class="muted small" style="margin:0 0 6px">Een paard kreeg uit een nieuwe bron een andere vader of moeder dan eerst.</p>${cHtml}</div>
+  <div class="card"><h2>Stamboom-conflicten <span class="muted small">(${cs.length})</span></h2><p class="muted small" style="margin:0 0 6px">Een paard kreeg uit een nieuwe bron een andere vader of moeder dan eerst. Is het gewoon hetzelfde paard onder een iets andere naam, dan voegt de app ze zelf samen.</p>${cs.length > 3 ? `<div class="row" style="margin:0 0 8px"><button class="btn ghost" onclick="openConflicts().forEach(c => c.done = true); saveState(); render()">Alle ${cs.length}: nieuwe klopt</button></div>` : ''}${cHtml}</div>
   <div class="card"><h2>Dubbele namen <span class="muted small">(${dg.length})</span></h2><p class="muted small" style="margin:0 0 6px">Namen die bij meer dan één paard horen. Twee paarden met een eigen nummer zijn zeker verschillend. Zijn twee regels hetzelfde paard, voeg ze dan samen.</p>${dHtml}</div>`;
 }
 
