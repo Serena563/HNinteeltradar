@@ -753,8 +753,8 @@ const isMineSt = h => !!(h && (h.ownerMe || h.mineDek));
 const breedKey = b => plain(b).toLowerCase();
 function dekPool(b){
   const L = (S.dekLists||{})[breedKey(b)];
-  if(L) return Object.values(S.horses).filter(h => !h.virtual && !h.retired && h.sex==='M' && sameBreed(h.breed, b) && (h.dekStatus==='open' || (S.countPrive && h.dekStatus==='prive')));
-  return Object.values(S.horses).filter(h => !h.virtual && !h.retired && h.sex==='M' && (h.dek || h.mineDek || h.dekOpen) && sameBreed(h.breed, b));
+  if(L) return Object.values(S.horses).filter(h => !h.virtual && !h.retired && !h.gone && h.sex==='M' && sameBreed(h.breed, b) && (h.dekStatus==='open' || (S.countPrive && h.dekStatus==='prive')));
+  return Object.values(S.horses).filter(h => !h.virtual && !h.retired && !h.gone && h.sex==='M' && (h.dek || h.mineDek || h.dekOpen) && sameBreed(h.breed, b));
 }
 let PL = {};
 function pairLoose(s, d){ // ook met onvolledige stamboom: >0 is zeker, 0 is alleen zeker als alles bekend is
@@ -801,7 +801,7 @@ const sdgSum = s => s ? s.s+s.d+s.g : 0;
 const hName = k => { const h = S.horses[k]; return h ? (h.name || k) : '?'; };
 const stalTag = st => st ? `<span class="stal">${esc(st)}</span>` : '';
 const lbl = d => { const p = splitName(d); return stalTag(p.stal) + esc(p.base); };
-const lblH = h => { const p = horseParts(h); return stalTag(p.stal) + esc(p.base) + (h && !h.id && !h.virtual ? '<span class="nm" title="Gekoppeld op naam, nog zonder paardnummer">≈</span>' : '') + (h && h.retired ? '<span class="tag grey">pensioen</span>' : '') + (h && h.pedless ? '<span class="tag">stamboomloos</span>' : ''); };
+const lblH = h => { const p = horseParts(h); return stalTag(p.stal) + esc(p.base) + (h && !h.id && !h.virtual ? '<span class="nm" title="Gekoppeld op naam, nog zonder paardnummer">≈</span>' : '') + (h && h.retired ? '<span class="tag grey">pensioen</span>' : '') + (h && h.pedless ? '<span class="tag">stamboomloos</span>' : '') + (h && h.gone ? '<span class="tag grey">overleden</span>' : ''); };
 const txt = d => { const p = splitName(d); return (p.stal ? p.stal + ' · ' : '') + p.base; };
 const shortTxt = d => { const p = splitName(d); return (p.stal ? p.stal + ' · ' : '') + p.base.replace(/^Veulen van /i, 'v. '); };
 const TABS = [['plak','Plakken'],['nodig','Stambomen nodig'],['controle','Controle'],['top','Toplijst'],['combi','Combinaties'],['voor','Voorouders'],['stal','Stallen'],['dek','Zonder mijn hengsten'],['slot','Slot-advies'],['toekomst','Toekomst'],['verloop','Wie loopt vast']];
@@ -894,6 +894,7 @@ document.addEventListener('paste', e => {
     });
   }catch(err){}
 });
+function setGone(k, v){ k = live(k); const h = S.horses[k]; if(!h) return; if(v) h.gone = true; else delete h.gone; Object.keys(S.snaps).forEach(refreshSnapStats); saveState(); render(); }
 function markPedless(k){
   k = live(k); const h = S.horses[k]; if(!h) return;
   if((h.pedDepth||0) >= 1 && (h.sire || h.dam)) addConflict(k, h.sire ? 'vader' : 'moeder', live(h.sire || h.dam), null, 'stamboompagina (stamboomloos)');
@@ -1327,9 +1328,10 @@ function vSlot(){
 function knownDepth(k){ let d = 0; while(d < G && known(k, d+1)) d++; return d; }
 function vNodig(){
   const b = S.breed, g = group(b), pool = dekPool(b), mine = myStallions(b);
-  const seen = new Set();
+  const seen = new Set(), goneList = [];
   const item = (k, need) => {
     const h = S.horses[k]; if(!h || seen.has(k)) return null;
+    if(h.gone){ seen.add(k); return null; }
     if(known(k, need)) return null; seen.add(k);
     const d = knownDepth(k);
     const what = d===0 ? 'geen stamboom' : `${d} van ${need} generaties`;
@@ -1337,7 +1339,7 @@ function vNodig(){
     const nm = h.id ? `<a href="https://www.horse-nation.nl/horses/${esc(h.id)}" target="_blank" rel="noopener" style="color:inherit">${lblH(h)}</a>` : lblH(h);
     return `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:baseline;padding:5px 0;border-bottom:1px solid var(--line)">
       <span>${h.sex==='F'?'♀':'♂'} ${nm}</span><span class="muted small">${esc(h.ownerMe ? 'jij' : h.owner||'')}${h.sdg ? ' · '+sdgTxt(h.sdg) : ''}</span>
-      <span class="tag grey">${what}</span><span style="margin-left:auto">${link}</span></div>`;
+      <span class="tag grey">${what}</span><span style="margin-left:auto;display:flex;gap:10px;align-items:baseline">${link}<button class="btn ghost" style="padding:2px 8px;font-size:12px" title="Overleden of niet te vinden: haal van deze lijst en tel niet meer mee als keus" onclick="setGone(${jsq(k)}, true)">overleden / niet te vinden</button></span></div>`;
   };
   const sec = (title, why, keys, need) => { const its = keys.map(k => item(k, need)).filter(Boolean); return its.length ? `<div class="card"><h2>${title} <span class="muted small">(${its.length})</span></h2><p class="muted small" style="margin:0 0 6px">${why}</p>${its.join('')}</div>` : ''; };
   const top = [...g.F, ...g.M].map(x => x.k);
@@ -1357,7 +1359,8 @@ function vNodig(){
   ${noId ? `<div class="card small"><b>Paardnummers ophalen:</b> van ${noId} paarden hieronder weet ik het nummer nog niet, dus kan ik niet naar hun pagina linken. Kopieer in Horse Nation de pagina <b>Zoeken → Ras zoeken → ${esc(b)}</b> (of de toplijst / Merrie dekken) en plak hem hier. Ik haal de nummers uit de links, dan worden de namen klikbaar.</div>` : ''}
   <div class="card"><h2>Stambomen nodig · ${esc(b)}</h2>
     <p class="muted small" style="margin:0">Op volgorde van belang. Plak de <b>uitgebreide stamboom</b> van een paard (bij een bekend paard staat de link erbij), dan verdwijnt hij vanzelf van deze lijst. ${S.horses && typeof dbxConnected==='function' && dbxConnected() ? '' : 'Het snelst: verbind Dropbox of lees een Stalmanager-backup in, dan komen alle stambomen uit je Stalmanager er in één keer bij.'}</p></div>
-    ${html || '<div class="card"><p>Alles compleet. Alle stambomen die ik nodig heb zijn er.</p></div>'}`;
+    ${html || '<div class="card"><p>Alles compleet. Alle stambomen die ik nodig heb zijn er.</p></div>'}
+    ${(goneList.push(...Object.values(S.horses).filter(h => h.gone && (!h.breed || sameBreed(h.breed, b)))), goneList.length) ? `<details class="card"><summary class="small" style="cursor:pointer">Overleden of niet te vinden (${goneList.length})</summary><p class="muted small">Deze paarden tellen niet meer als keus of dekhengst. In stambomen blijven ze gewoon staan.</p>${goneList.map(h => `<div class="small" style="display:flex;gap:8px;align-items:baseline;padding:3px 0">${hLine(h)}<button class="btn ghost" style="margin-left:auto;padding:2px 8px;font-size:12px" onclick="setGone(${jsq(h.key)}, false)">terugzetten</button></div>`).join('')}</details>` : ''}`;
 }
 
 /* --- Toekomst: wat de lopende dekkingen opleveren --- */
