@@ -1,1 +1,21 @@
-# HNinteeltradar
+# Inteelt Radar · Horse Nation
+
+Een losse web app die laat zien hoe de inteelt in de top van een ras zich ontwikkelt, en wanneer fokkers vastlopen.
+
+## Gebruik
+1. **Plakken**: plak de toplijst van een ras (Statistieken → Toplijsten → Per ras, hele pagina kopiëren).
+2. Plak daarna per toppaard de stamboompagina. De app ziet zelf of het een toplijst of een stamboom is.
+3. Bekijk de tabbladen:
+   - **Toplijst**: inteelt, unieke voorouders en inteeltvrije partners per toppaard.
+   - **Combinaties**: inteelt van het veulen voor elke tophengst × topmerrie.
+   - **Voorouders**: welke paarden in veel toppaarden terugkomen.
+   - **Stallen**: per eigenaar, of ze binnen hun eigen toppaarden nog inteeltvrij kunnen fokken.
+   - **Verloop**: de stand per dag waarop je de toplijst plakt.
+
+Inteelt wordt berekend over 4 generaties, net als in het spel.
+
+## Opslag
+Alles wordt alleen in de browser bewaard (localStorage). Met *Backup downloaden* en *Backup terugzetten* breng je je gegevens naar een ander apparaat.
+
+## Hosten
+Zet `index.html` en `README.md` in een GitHub-repository en zet GitHub Pages aan.

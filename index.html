@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Inteelt Radar · Horse Nation</title>
+<style>
+:root{
+  --bg:#f3f1ea; --card:#fffdf8; --line:#e2ddd0; --text:#2f3326; --muted:#7b7d6f;
+  --moss:#5b6b3a; --moss-l:#e8ecdc;
+  --c0:#dfe9cf; --c1:#f6ecc4; --c2:#f4d6b4; --c3:#eebcb1;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;padding-bottom:env(safe-area-inset-bottom)}
+header{display:flex;align-items:center;gap:12px;padding:14px 18px;background:var(--moss);color:#fff;flex-wrap:wrap}
+header h1{font-size:18px;margin:0;font-weight:600;letter-spacing:.2px;flex:1}
+header select{font:inherit;padding:5px 8px;border-radius:8px;border:0;background:#fff;color:var(--text)}
+nav{display:flex;gap:4px;padding:8px 12px;background:var(--card);border-bottom:1px solid var(--line);overflow-x:auto;position:sticky;top:0;z-index:5}
+nav button{font:inherit;border:0;background:none;padding:7px 12px;border-radius:8px;color:var(--muted);white-space:nowrap;cursor:pointer}
+nav button.on{background:var(--moss-l);color:var(--moss);font-weight:600}
+main{max-width:1100px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:14px}
+.card h2{font-size:15px;margin:0 0 10px;font-weight:600}
+.muted{color:var(--muted)}
+.small{font-size:13px}
+textarea{width:100%;min-height:180px;font:13px/1.4 ui-monospace,Menlo,monospace;border:1px solid var(--line);border-radius:10px;padding:10px;background:#fff;color:var(--text)}
+.btn{font:inherit;border:0;background:var(--moss);color:#fff;padding:8px 14px;border-radius:9px;cursor:pointer}
+.btn.ghost{background:var(--moss-l);color:var(--moss)}
+.btn.warn{background:#f1e1dc;color:#8a3b2a}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.msg{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--moss-l);white-space:pre-line}
+.msg.err{background:#f6e3dc}
+.tw{overflow-x:auto;-webkit-overflow-scrolling:touch}
+table{border-collapse:collapse;width:100%}
+th,td{padding:7px 8px;text-align:left;border-bottom:1px solid var(--line);vertical-align:middle}
+th{font-size:12px;color:var(--muted);font-weight:600}
+tr.click{cursor:pointer}
+tr.click:hover td{background:#f7f5ee}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.tag{display:inline-block;font-size:11px;padding:1px 6px;border-radius:6px;background:var(--moss-l);color:var(--moss);margin-left:4px}
+.tag.grey{background:#ecebe5;color:var(--muted)}
+.coi0{background:var(--c0)} .coi1{background:var(--c1)} .coi2{background:var(--c2)} .coi3{background:var(--c3)}
+.pill{display:inline-block;padding:1px 7px;border-radius:7px;font-variant-numeric:tabular-nums}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.stat{background:#fff;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.stat b{display:block;font-size:20px;font-weight:600}
+/* matrix */
+.mx{border-collapse:separate;border-spacing:3px;width:auto}
+.mx th,.mx td{border:0;padding:0}
+.mx td.cell{width:46px;height:34px;text-align:center;border-radius:6px;font-size:12px;font-variant-numeric:tabular-nums}
+.mx td.cell.own{outline:2px solid var(--moss);outline-offset:-2px}
+.mx td.cell.unk{background:#efede6;color:var(--muted)}
+.mx th.col{height:130px;vertical-align:bottom}
+.mx th.col span{writing-mode:vertical-rl;transform:rotate(180deg);display:inline-block;max-height:125px;overflow:hidden;white-space:nowrap;font-weight:500;color:var(--text)}
+.mx th.rowh{text-align:right;padding-right:8px;white-space:nowrap;font-weight:500;color:var(--text);position:sticky;left:0;background:var(--card);max-width:180px;overflow:hidden;text-overflow:ellipsis}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;margin-top:10px}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.legend i{width:14px;height:14px;border-radius:4px;display:inline-block}
+/* tree */
+.tree{display:grid;grid-template-columns:repeat(5,minmax(130px,1fr));gap:6px;min-width:700px}
+.gen{display:flex;flex-direction:column;gap:4px}
+.slot{flex:1;border:1px solid var(--line);border-radius:8px;padding:5px 7px;font-size:12px;background:#fff;display:flex;flex-direction:column;justify-content:center;min-height:30px}
+.slot.empty{background:transparent;border-style:dashed;color:var(--muted)}
+.slot b{font-weight:600;font-size:12px}
+/* modal */
+#modal{position:fixed;inset:0;background:rgba(40,42,32,.45);display:flex;align-items:flex-start;justify-content:center;padding:20px 10px;overflow-y:auto;z-index:20}
+#modal[hidden]{display:none}
+#modal .box{background:var(--card);border-radius:14px;max-width:1000px;width:100%;padding:16px 18px;position:relative}
+#modal .x{position:absolute;right:12px;top:10px;border:0;background:none;font-size:22px;cursor:pointer;color:var(--muted)}
+.bar{height:8px;border-radius:4px;background:var(--moss);display:inline-block;vertical-align:middle}
+svg text{font:11px -apple-system,sans-serif;fill:var(--muted)}
+@media (max-width:600px){ main{padding:10px} .card{padding:12px} th,td{padding:6px 5px} }
+</style>
+</head>
+<body>
+<header>
+  <h1>Inteelt Radar</h1>
+  <select id="breedSel" aria-label="Ras"></select>
+</header>
+<nav id="tabs"></nav>
+<main id="view"></main>
+<div id="modal" hidden><div class="box"><button class="x" onclick="closeModal()">×</button><div id="mbody"></div></div></div>
+
+<script id="core">
+/* ===== Kern: opslag, inlezen, berekenen ===== */
+const STORE = 'hn-inteeltradar-v1';
+const G = 4; // het spel rekent inteelt over 4 generaties
+
+function emptyState(){ return {horses:{}, nameIndex:{}, snaps:{}, breed:null}; }
+function loadState(){
+  try{ const s = JSON.parse(localStorage.getItem(STORE)); if(s && s.horses) return Object.assign(emptyState(), s); }catch(e){}
+  return emptyState();
+}
+function saveState(){ try{ localStorage.setItem(STORE, JSON.stringify(S)); }catch(e){} }
+let S = loadState();
+
+const nameKey = s => (s||'').normalize('NFKC').toLowerCase().replace(/[♂♀]/g,'').replace(/\s+/g,'');
+const num = s => parseFloat(String(s).replace(/\./g,'').replace(',','.'));
+const r2 = x => Math.round(x*100)/100;
+const fmt = x => (x==null||isNaN(x)) ? '–' : r2(x).toFixed(2).replace('.',',') + '%';
+function today(){ const d=new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+const LINK = /\[([^\]]*)\]\(([^)]*)\)/g;
+
+/* --- paarden-database --- */
+function mergeInto(oldK, newK){
+  const o = S.horses[oldK]; if(!o || oldK===newK) return;
+  const n = S.horses[newK] || (S.horses[newK] = {key:newK});
+  for(const f in o){
+    if(f==='key') continue;
+    if(f==='pedDepth'){ n.pedDepth = Math.max(n.pedDepth||0, o.pedDepth||0); continue; }
+    if(n[f]===undefined || n[f]===null || n[f]==='') n[f] = o[f];
+  }
+  for(const k in S.horses){ const h=S.horses[k]; if(h.sire===oldK) h.sire=newK; if(h.dam===oldK) h.dam=newK; }
+  for(const nk in S.nameIndex) if(S.nameIndex[nk]===oldK) S.nameIndex[nk]=newK;
+  delete S.horses[oldK];
+}
+function keyFor(id, display){
+  const nk = nameKey(display);
+  if(id){
+    const k = 'id:'+id, old = S.nameIndex[nk];
+    if(old && old!==k && old.startsWith('n:') && S.horses[old]) mergeInto(old, k);
+    if(!S.horses[k]) S.horses[k] = {key:k};
+    S.nameIndex[nk] = k; return k;
+  }
+  const ex = S.nameIndex[nk]; if(ex && S.horses[ex]) return ex;
+  const k = 'n:'+nk; if(!S.horses[k]) S.horses[k] = {key:k};
+  S.nameIndex[nk] = k; return k;
+}
+
+/* --- soort plaktekst herkennen --- */
+function detectType(text){
+  if(/Stamboom van/i.test(text) || /^\s*[*\-•]?\s*[♂♀].*\/horses\/\d+/m.test(text)) return 'ped';
+  if(/Kies een ras|Top 10 levende|Gemiddelde SDG van dit ras/i.test(text)) return 'top';
+  if((text.match(/[♂♀]/g)||[]).length>=5 && /S\d+\s*D\d+\s*G\d+/.test(text)) return 'ped';
+  return null;
+}
+
+/* --- stamboom inlezen --- */
+function parsePedigree(text){
+  const lines = text.replace(/\r/g,'').split('\n');
+  const nodes = []; let cur = null;
+  for(const raw of lines){
+    const line = raw.replace(/\t/g,'    ');
+    const t = line.trim();
+    const hasHorse = /\/horses\/\d+/.test(t);
+    const sm = t.match(/^(?:[*\-•]\s*)?([♂♀])/);
+    if(sm && (hasHorse || !/\]\(/.test(t))){
+      const indent = line.match(/^\s*/)[0].length;
+      let id = null, display = '';
+      if(hasHorse){
+        let m; LINK.lastIndex = 0;
+        while((m = LINK.exec(t))){ display += m[1]; const im = m[2].match(/\/horses\/(\d+)/); if(im) id = im[1]; }
+      } else display = t.replace(/^(?:[*\-•]\s*)?[♂♀]\s*/,'');
+      cur = {indent, id, display:display.trim(), sex: sm[1]==='♂'?'M':'F', info:[], sire:null, dam:null};
+      nodes.push(cur); continue;
+    }
+    if(cur && t) cur.info.push(t.replace(LINK,'$1'));
+  }
+  if(!nodes.length) return {error:'Ik vond geen paarden in deze tekst.'};
+  for(const n of nodes){
+    const i = n.info.findIndex(x => /S\d+\s*D\d+\s*G\d+/.test(x));
+    if(i>=0){
+      const m = n.info[i].match(/S(\d+)\s*D(\d+)\s*G(\d+)/);
+      n.sdg = {s:+m[1], d:+m[2], g:+m[3]};
+      n.breed = i>0 ? n.info[0] : null;
+      n.owner = n.info[i+1] || null;
+      n.pred = n.info.slice(i+2, i+3).find(x => /^[A-Z★]$/.test(x)) || null;
+    }
+  }
+  let warn = null;
+  const indents = [...new Set(nodes.map(n=>n.indent))].sort((a,b)=>a-b);
+  if(indents.length > 1){
+    nodes.forEach(n => n.depth = indents.indexOf(n.indent));
+    const stack = [];
+    for(const n of nodes){
+      while(stack.length && stack[stack.length-1].depth >= n.depth) stack.pop();
+      const p = stack[stack.length-1];
+      if(p){ if(n.sex==='M') p.sire = n; else p.dam = n; }
+      stack.push(n);
+    }
+  } else {
+    // geen inspringing: uitgaan van een volledige stamboom in volgorde vader–moeder
+    let i = 0;
+    (function rec(d){
+      const n = nodes[i++]; if(!n) return null; n.depth = d;
+      if(d < G){ for(const c of [rec(d+1), rec(d+1)]){ if(!c) continue; if(c.sex==='M') n.sire=c; else n.dam=c; } }
+      return n;
+    })(0);
+    if(nodes.length !== 31) warn = 'Deze stamboom had geen inspringing, en hij is niet compleet. Ik weet daardoor niet zeker wie bij wie hoort. Kopieer hem zo mogelijk vanaf de computer.';
+  }
+  return {nodes, root:nodes[0], warn};
+}
+function applyPedigree(P){
+  for(const n of P.nodes) keyFor(n.id, n.display);
+  const K = n => n.id ? 'id:'+n.id : S.nameIndex[nameKey(n.display)];
+  for(const n of P.nodes){
+    if(n.depth===undefined) continue;
+    const h = S.horses[K(n)];
+    h.name = n.display; h.sex = n.sex;
+    if(n.id) h.id = n.id;
+    if(n.breed) h.breed = n.breed;
+    if(n.sdg) h.sdg = n.sdg;
+    if(n.owner) h.owner = n.owner;
+    if(n.pred) h.pred = n.pred;
+    h.pedDepth = Math.max(h.pedDepth||0, G - n.depth);
+    if(n.depth < G){ h.sire = n.sire ? K(n.sire) : null; h.dam = n.dam ? K(n.dam) : null; }
+  }
+  return K(P.root);
+}
+
+/* --- toplijst inlezen --- */
+function parseTop(text){
+  const lines = text.replace(/\r/g,'').split('\n').map(l => l.replace(LINK, (m,t,u) => { const im = u.match(/\/horses\/(\d+)/); return im ? t+'⟦'+im[1]+'⟧' : t; }));
+  let breed = null, avg = null;
+  const ki = lines.findIndex(l => /Kies een ras/i.test(l));
+  for(let i = Math.max(0,ki); i < lines.length; i++){
+    const m = lines[i].trim().match(/^(.+?)\s*\((\d+)\)$/);
+    if(m && !/Leden online/i.test(m[1])){ breed = m[1].trim(); break; }
+  }
+  const am = text.match(/Gemiddelde SDG van dit ras:\s*S(\d+)\s*D(\d+)\s*G(\d+)/);
+  if(am) avg = {s:+am[1], d:+am[2], g:+am[3]};
+  const list = []; let sex = null, e = null;
+  for(const raw of lines){
+    const t = raw.trim(); if(!t) continue;
+    if(/^Hengsten$/i.test(t)){ sex='M'; e=null; continue; }
+    if(/^Merries$/i.test(t)){ sex='F'; e=null; continue; }
+    if(!sex) continue;
+    const coi = t.match(/([\d.,]+)\s*%\s*S(\d+)\s*D(\d+)\s*G(\d+)(?:\s+([\d.,]+)\s*jaar)?/);
+    const rk = t.match(/^(🥇|🥈|🥉|\d{1,2})(?:\s+(.*))?$/u);
+    if(rk && !coi && (!e || e.done)){
+      const rank = {'🥇':1,'🥈':2,'🥉':3}[rk[1]] || +rk[1];
+      e = {rank, sex, raw:'', owner:[], pred:null, done:false}; list.push(e);
+      if(rk[2] && /[♂♀]/.test(rk[2])) e.raw = rk[2];
+      continue;
+    }
+    if(!e || e.done) continue;
+    if(!e.raw){ if(/[♂♀]/.test(t)) e.raw = t; else if(t.length<=2) e.pred = t; continue; }
+    if(coi){ e.coi = num(coi[1]); e.sdg = {s:+coi[2], d:+coi[3], g:+coi[4]}; e.age = coi[5] ? num(coi[5]) : null; e.done = true; continue; }
+    e.owner.push(t);
+  }
+  const out = list.filter(x => x.done).map(x => {
+    const idm = x.raw.match(/⟦(\d+)⟧/);
+    const display = x.raw.replace(/⟦\d+⟧/g,'').replace(/[♂♀]/g,'').trim();
+    return {rank:x.rank, sex:x.sex, id:idm?idm[1]:null, display, nk:nameKey(display), owner:x.owner.join(' ').replace(/⟦\d+⟧/g,'').trim(), coi:x.coi, sdg:x.sdg, age:x.age, pred:x.pred};
+  });
+  if(!breed || !out.length) return {error:'Ik kon de toplijst niet lezen. Kopieer de hele pagina (Toplijsten → Per ras) en probeer het nog eens.'};
+  return {breed, avg, list:out};
+}
+function applyTop(T){
+  for(const e of T.list){
+    const k = keyFor(e.id, e.display), h = S.horses[k];
+    h.name = h.name || e.display; h.sex = e.sex; h.breed = T.breed;
+    h.owner = e.owner; h.sdg = e.sdg; h.gameCOI = e.coi;
+    if(e.pred) h.pred = e.pred;
+    if(e.id) h.id = e.id;
+  }
+  const snap = {date:today(), avg:T.avg, list:T.list.map(({id,...r})=>r)};
+  const arr = S.snaps[T.breed] = S.snaps[T.breed] || [];
+  const i = arr.findIndex(s => s.date===snap.date);
+  if(i>=0) arr[i] = Object.assign(arr[i], snap); else arr.push(snap);
+  arr.sort((a,b) => a.date.localeCompare(b.date));
+  S.breed = T.breed;
+}
+
+/* --- rekenen --- */
+function known(k, d){
+  if(d <= 0) return true;
+  const h = S.horses[k]; if(!h) return false;
+  if((h.pedDepth||0) >= d) return true;
+  if((h.pedDepth||0) < 1) return false;
+  return (!h.sire || known(h.sire, d-1)) && (!h.dam || known(h.dam, d-1));
+}
+function pathsFrom(k, maxD){
+  const res = [];
+  (function go(key, path){
+    res.push({key, path});
+    if(path.length-1 >= maxD) return;
+    const h = S.horses[key]; if(!h) return;
+    if(h.sire) go(h.sire, [...path, h.sire]);
+    if(h.dam) go(h.dam, [...path, h.dam]);
+  })(k, [k]);
+  return res;
+}
+// Wright: som over gedeelde voorouders van ½^(n1+n2+1), binnen 4 generaties van het veulen
+function coiPair(s, d){
+  const ps = pathsFrom(s, G-1), pd = pathsFrom(d, G-1), by = {};
+  pd.forEach(p => (by[p.key] = by[p.key] || []).push(p));
+  let sum = 0; const contrib = {};
+  for(const a of ps){
+    const bs = by[a.key]; if(!bs) continue;
+    const setA = new Set(a.path);
+    for(const b of bs){
+      if(b.path.some(x => x!==a.key && setA.has(x))) continue;
+      const v = Math.pow(.5, (a.path.length-1) + (b.path.length-1) + 1);
+      sum += v; contrib[a.key] = (contrib[a.key]||0) + v;
+    }
+  }
+  return {coi:sum*100, contrib};
+}
+let PC = {};
+function pair(s, d){
+  const ck = s+'|'+d; if(ck in PC) return PC[ck];
+  return PC[ck] = (known(s, G-1) && known(d, G-1)) ? coiPair(s, d) : null;
+}
+function ownCOI(k){
+  const h = S.horses[k]; if(!h || !known(k, G)) return null;
+  if(!h.sire || !h.dam) return {coi:0, contrib:{}};
+  return pair(h.sire, h.dam);
+}
+function slots(k){ // voorouders per positie, generatie 1..4
+  const gens = [[k]];
+  for(let g = 1; g <= G; g++){
+    const prev = gens[g-1], row = [];
+    for(const p of prev){ const h = p && S.horses[p]; row.push(h ? (h.sire||null) : null, h ? (h.dam||null) : null); }
+    gens.push(row);
+  }
+  return gens;
+}
+function uniqueAnc(k){
+  if(!known(k, G)) return null;
+  const all = slots(k).slice(1).flat().filter(Boolean);
+  return {filled: all.length, unique: new Set(all).size};
+}
+function latestSnap(b){ const a = S.snaps[b] || []; return a[a.length-1] || null; }
+function group(b, snap){
+  snap = snap || latestSnap(b); const res = {M:[], F:[], snap};
+  if(!snap) return res;
+  for(const e of snap.list){ const k = S.nameIndex[e.nk]; res[e.sex].push({e, k, h: S.horses[k]}); }
+  return res;
+}
+function comboStats(g){
+  let free = 0, checked = 0;
+  for(const m of g.M) for(const f of g.F){ const r = pair(m.k, f.k); if(r){ checked++; if(r2(r.coi)===0) free++; } }
+  return {free, checked, total: g.M.length * g.F.length};
+}
+function partners(x, g){
+  const others = x.e.sex==='M' ? g.F : g.M; let free = 0, checked = 0;
+  for(const o of others){ const r = x.e.sex==='M' ? pair(x.k, o.k) : pair(o.k, x.k); if(r){ checked++; if(r2(r.coi)===0) free++; } }
+  return {free, checked, total: others.length};
+}
+function ownerStats(g){
+  const by = {};
+  for(const x of [...g.M, ...g.F]){
+    const o = x.e.owner || '?';
+    const s = by[o] = by[o] || {owner:o, M:[], F:[], cois:[]};
+    s[x.e.sex].push(x); s.cois.push(x.e.coi);
+  }
+  for(const o in by){
+    const s = by[o]; s.own = comboStats({M:s.M, F:s.F});
+    const outM = {M:s.M, F:g.F.filter(f => f.e.owner!==o)}, outF = {M:g.M.filter(m => m.e.owner!==o), F:s.F};
+    const a = comboStats(outM), b = comboStats(outF);
+    s.out = {free:a.free+b.free, checked:a.checked+b.checked, total:a.total+b.total};
+    s.avg = s.cois.reduce((p,c)=>p+c,0) / s.cois.length;
+  }
+  return Object.values(by).sort((a,b) => (b.M.length+b.F.length) - (a.M.length+a.F.length) || a.owner.localeCompare(b.owner));
+}
+function ancestorStats(g){
+  const xs = [...g.M, ...g.F].filter(x => known(x.k, G)), acc = {};
+  for(const x of xs){
+    const seen = {};
+    slots(x.k).slice(1).forEach((row, gi) => row.forEach(a => { if(a) seen[a] = (seen[a]||0) + Math.pow(.5, gi+1); }));
+    for(const a in seen){ const s = acc[a] = acc[a] || {key:a, n:0, sum:0}; s.n++; s.sum += seen[a]; }
+  }
+  return {n: xs.length, list: Object.values(acc).filter(s => s.n >= 2).sort((a,b) => b.n - a.n || b.sum - a.sum)};
+}
+function refreshSnapStats(b){
+  const sn = latestSnap(b); if(!sn) return;
+  PC = {}; sn.combos = comboStats(group(b, sn));
+}
+</script>
+
+<script>
+/* ===== Scherm ===== */
+const esc = s => String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const cls = c => c==null ? 'unk' : r2(c)===0 ? 'coi0' : c < 3.125 ? 'coi1' : c < 6.25 ? 'coi2' : 'coi3';
+const sdgTxt = s => s ? `S${s.s} D${s.d} G${s.g}` : '';
+const sdgSum = s => s ? s.s+s.d+s.g : 0;
+const hName = k => { const h = S.horses[k]; return h ? (h.name || k) : '?'; };
+const TABS = [['plak','Plakken'],['top','Toplijst'],['combi','Combinaties'],['voor','Voorouders'],['stal','Stallen'],['verloop','Verloop']];
+let tab = Object.keys(S.snaps).length ? 'top' : 'plak';
+
+function render(){
+  PC = {};
+  const sel = document.getElementById('breedSel'), breeds = Object.keys(S.snaps).sort();
+  if(!S.breed && breeds.length) S.breed = breeds[0];
+  sel.innerHTML = breeds.length ? breeds.map(b => `<option ${b===S.breed?'selected':''}>${esc(b)}</option>`).join('') : '<option>Nog geen ras</option>';
+  sel.disabled = !breeds.length;
+  document.getElementById('tabs').innerHTML = TABS.map(([k,l]) => `<button class="${k===tab?'on':''}" onclick="go('${k}')">${l}</button>`).join('');
+  const v = document.getElementById('view');
+  if(tab!=='plak' && !latestSnap(S.breed)){ v.innerHTML = `<div class="card"><p>Plak eerst een toplijst bij <b>Plakken</b>.</p></div>`; return; }
+  v.innerHTML = ({plak:vPlak, top:vTop, combi:vCombi, voor:vVoor, stal:vStal, verloop:vVerloop})[tab]();
+}
+function go(t){ tab = t; render(); window.scrollTo(0,0); }
+document.getElementById('breedSel').onchange = e => { S.breed = e.target.value; saveState(); render(); };
+
+/* --- Plakken --- */
+let lastMsg = null;
+function vPlak(){
+  const g = S.breed ? group(S.breed) : null;
+  const missing = g ? [...g.M, ...g.F].filter(x => !known(x.k, G)) : [];
+  return `
+  <div class="card">
+    <h2>Plak een pagina uit Horse Nation</h2>
+    <p class="muted small">Een toplijst (Statistieken → Toplijsten → Per ras) of de stamboom van een paard. De app ziet zelf welke het is.</p>
+    <textarea id="paste" placeholder="Plak hier…"></textarea>
+    <div class="row"><button class="btn" onclick="doPaste()">Inlezen</button><button class="btn ghost" onclick="document.getElementById('paste').value=''">Leegmaken</button></div>
+    ${lastMsg ? `<div class="msg ${lastMsg.err?'err':''}">${lastMsg.html}</div>` : ''}
+  </div>
+  ${missing.length ? `<div class="card"><h2>Stambomen die nog ontbreken (${esc(S.breed)})</h2>
+    <p class="muted small">Zonder stamboom kan ik bij dit paard de combinaties niet uitrekenen.</p>
+    ${missing.map(x => `<div>${x.e.sex==='M'?'♂':'♀'} ${esc(x.e.display)} <span class="muted small">· ${esc(x.e.owner)}</span></div>`).join('')}</div>` : ''}
+  <div class="card">
+    <h2>Gegevens</h2>
+    <p class="muted small">Alles wordt alleen in deze browser bewaard. Maak af en toe een backup, en zet die terug op een ander apparaat.</p>
+    <div class="row">
+      <button class="btn ghost" onclick="exportData()">Backup downloaden</button>
+      <label class="btn ghost">Backup terugzetten<input type="file" accept=".json,application/json" hidden onchange="importData(this)"></label>
+      <button class="btn warn" onclick="wipe()">Alles wissen</button>
+    </div>
+  </div>`;
+}
+function doPaste(){
+  const text = document.getElementById('paste').value;
+  const type = detectType(text);
+  if(!type){ lastMsg = {err:true, html:'Ik herken dit niet als toplijst of stamboom.'}; return render(); }
+  if(type==='top'){
+    const T = parseTop(text);
+    if(T.error){ lastMsg = {err:true, html:esc(T.error)}; return render(); }
+    applyTop(T); refreshSnapStats(T.breed); saveState();
+    const nM = T.list.filter(x=>x.sex==='M').length, nF = T.list.length - nM;
+    lastMsg = {html:`Toplijst <b>${esc(T.breed)}</b> ingelezen: ${nM} hengsten en ${nF} merries (stand van vandaag).`};
+  } else {
+    const P = parsePedigree(text);
+    if(P.error){ lastMsg = {err:true, html:esc(P.error)}; return render(); }
+    const k = applyPedigree(P); const h = S.horses[k];
+    if(h.breed && S.snaps[h.breed]) refreshSnapStats(h.breed);
+    saveState(); PC = {};
+    const c = ownCOI(k);
+    let check = '';
+    if(c && h.gameCOI!=null) check = r2(c.coi)===r2(h.gameCOI) ? ` · klopt met het spel ✓` : ` · het spel zegt ${fmt(h.gameCOI)}`;
+    lastMsg = {err:!!P.warn, html:`Stamboom van <b>${esc(h.name)}</b> ingelezen (${P.nodes.length} paarden).${c?`\nBerekende inteelt: ${fmt(c.coi)}${check}`:''}${P.warn?'\n\n'+esc(P.warn):''}`};
+  }
+  document.getElementById('paste').value = '';
+  render();
+}
+function exportData(){
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], {type:'application/json'}));
+  a.download = 'inteelt-radar-backup-'+today()+'.json'; a.click();
+}
+function importData(inp){
+  const f = inp.files[0]; if(!f) return;
+  f.text().then(t => { try{ const s = JSON.parse(t); if(!s.horses) throw 0; S = Object.assign(emptyState(), s); saveState(); lastMsg = {html:'Backup teruggezet.'}; render(); }catch(e){ lastMsg = {err:true, html:'Dit is geen geldige backup.'}; render(); } });
+}
+function wipe(){ if(confirm('Alle toplijsten en stambomen wissen?')){ S = emptyState(); saveState(); lastMsg = null; render(); } }
+
+/* --- Toplijst --- */
+function vTop(){
+  const g = group(S.breed), cs = comboStats(g), os = ownerStats(g);
+  const all = [...g.M, ...g.F], withPed = all.filter(x => known(x.k, G)).length;
+  const stuck = os.filter(s => s.own.total>0 && s.own.checked===s.own.total && s.own.free===0);
+  const avg = all.reduce((p,x) => p+x.e.coi, 0) / (all.length||1);
+  const zero = all.filter(x => r2(x.e.coi)===0).length;
+  const table = (xs, title) => `
+    <div class="card"><h2>${title}</h2><div class="tw"><table>
+      <tr><th>#</th><th>Paard</th><th>Eigenaar</th><th class="n">SDG</th><th class="n">Inteelt</th><th class="n">Unieke voorouders</th><th class="n">Inteeltvrije partners</th></tr>
+      ${xs.map(x => {
+        const u = uniqueAnc(x.k), p = partners(x, g), c = ownCOI(x.k);
+        const okTag = c ? (r2(c.coi)===r2(x.e.coi) ? '' : `<span class="tag grey" title="Mijn berekening">${fmt(c.coi)}</span>`) : '';
+        return `<tr class="click" onclick="showHorse('${esc(x.k)}')">
+          <td>${x.e.rank}</td>
+          <td>${esc(x.e.display)}${x.e.pred?`<span class="tag">${esc(x.e.pred)}</span>`:''}${known(x.k,G)?'':'<span class="tag grey">stamboom ontbreekt</span>'}</td>
+          <td class="muted">${esc(x.e.owner)}</td>
+          <td class="n">${sdgSum(x.e.sdg)}</td>
+          <td class="n"><span class="pill ${cls(x.e.coi)}">${fmt(x.e.coi)}</span>${okTag}</td>
+          <td class="n">${u ? `${u.unique} / ${u.filled}` : '–'}</td>
+          <td class="n">${p.checked ? `${p.free} van ${p.checked}` : '–'}</td></tr>`;
+      }).join('')}
+    </table></div></div>`;
+  return `
+  <div class="card">
+    <h2>Stand van de top · ${esc(S.breed)} <span class="muted small">(${esc(g.snap.date)})</span></h2>
+    <div class="stats">
+      <div class="stat"><span class="muted small">Gemiddelde inteelt top 20</span><b>${fmt(avg)}</b></div>
+      <div class="stat"><span class="muted small">Toppaarden op 0%</span><b>${zero} van ${all.length}</b></div>
+      <div class="stat"><span class="muted small">Inteeltvrije combinaties binnen de top</span><b>${cs.checked ? `${cs.free} van ${cs.checked}` : '–'}</b>${cs.checked<cs.total?`<span class="muted small">${cs.total-cs.checked} nog onbekend</span>`:''}</div>
+      <div class="stat"><span class="muted small">Stambomen ingelezen</span><b>${withPed} van ${all.length}</b></div>
+    </div>
+    ${stuck.length ? `<p class="small" style="margin:12px 0 0">Binnen hun eigen toppaarden vastgelopen: <b>${stuck.map(s=>esc(s.owner)).join(', ')}</b></p>` : ''}
+  </div>
+  ${table(g.M, '♂ Hengsten')}${table(g.F, '♀ Merries')}
+  <p class="muted small">Unieke voorouders: hoeveel verschillende paarden er in de 4 generaties staan (30 is het maximum). Hoe lager, hoe vaker dezelfde namen terugkomen. Inteeltvrije partners: met hoeveel toppaarden van het andere geslacht een veulen op 0% uitkomt.</p>`;
+}
+
+/* --- Combinaties --- */
+function vCombi(){
+  const g = group(S.breed), cs = comboStats(g);
+  const short = s => s.replace(/^(.{0,6}?)Veulen van /i, '$1 v. ');
+  return `
+  <div class="card">
+    <h2>Als de tophengsten de topmerries dekken</h2>
+    <p class="muted small">Inteelt van het veulen. Een omlijnd vakje betekent dat hengst en merrie van dezelfde eigenaar zijn. ${cs.checked ? `<b>${cs.free} van ${cs.checked}</b> combinaties zijn inteeltvrij.` : ''}</p>
+    <div class="tw"><table class="mx">
+      <tr><th></th>${g.F.map(f => `<th class="col" title="${esc(f.e.display)} · ${esc(f.e.owner)}"><span>${f.e.rank}. ${esc(short(f.e.display))}</span></th>`).join('')}</tr>
+      ${g.M.map(m => `<tr><th class="rowh" title="${esc(m.e.display)} · ${esc(m.e.owner)}">${m.e.rank}. ${esc(short(m.e.display))}</th>${g.F.map(f => {
+        const r = pair(m.k, f.k), own = m.e.owner===f.e.owner;
+        return `<td class="cell ${r?cls(r.coi):'unk'} ${own?'own':''}" title="${esc(m.e.display)} × ${esc(f.e.display)}">${r ? (r2(r.coi)===0 ? '0' : r2(r.coi).toFixed(2).replace('.',',')) : '?'}</td>`;
+      }).join('')}</tr>`).join('')}
+    </table></div>
+    <div class="legend">
+      <span><i class="coi0"></i>0%</span><span><i class="coi1"></i>onder 3,13%</span><span><i class="coi2"></i>3,13 – 6,25%</span><span><i class="coi3"></i>6,25% of meer</span><span><i style="background:#efede6"></i>? stamboom ontbreekt</span>
+    </div>
+  </div>`;
+}
+
+/* --- Voorouders --- */
+function vVoor(){
+  const g = group(S.breed), a = ancestorStats(g);
+  if(!a.n) return `<div class="card"><p>Lees eerst een paar stambomen van toppaarden in.</p></div>`;
+  const rows = a.list.slice(0, 25);
+  return `
+  <div class="card">
+    <h2>Wie zit overal in?</h2>
+    <p class="muted small">Voorouders die in meerdere toppaarden voorkomen (binnen 4 generaties), van de ${a.n} toppaarden waarvan de stamboom bekend is. Bloedaandeel: gemiddeld hoeveel van dat paard in een toppaard zit (ouder = 50%, grootouder = 25%, enzovoort).</p>
+    <div class="tw"><table>
+      <tr><th>Voorouder</th><th>Eigenaar</th><th class="n">In toppaarden</th><th class="n">Gem. bloedaandeel</th><th style="width:30%"></th></tr>
+      ${rows.map(s => { const h = S.horses[s.key], share = s.sum / a.n * 100; return `<tr class="click" onclick="showHorse('${esc(s.key)}')">
+        <td>${h.sex==='M'?'♂':'♀'} ${esc(h.name)}${h.pred?`<span class="tag">${esc(h.pred)}</span>`:''}</td>
+        <td class="muted">${esc(h.owner||'')}</td>
+        <td class="n">${s.n} van ${a.n}</td>
+        <td class="n">${share.toFixed(1).replace('.',',')}%</td>
+        <td><span class="bar" style="width:${Math.min(100, share*2)}%"></span></td></tr>`; }).join('')}
+    </table></div>
+    ${a.list.length ? '' : '<p class="muted">Nog geen voorouders die in meerdere toppaarden voorkomen.</p>'}
+  </div>`;
+}
+
+/* --- Stallen --- */
+function vStal(){
+  const g = group(S.breed), os = ownerStats(g);
+  const status = s => {
+    if(!s.M.length || !s.F.length) return '<span class="muted">alleen één geslacht in de top</span>';
+    if(s.own.checked < s.own.total) return '<span class="muted">stambomen ontbreken</span>';
+    if(s.own.free===0) return '<span class="pill coi3">loopt vast binnen eigen top</span>';
+    if(s.own.free / s.own.total < .5) return '<span class="pill coi1">weinig ruimte</span>';
+    return '<span class="pill coi0">nog ruimte</span>';
+  };
+  return `
+  <div class="card">
+    <h2>Per stal</h2>
+    <p class="muted small">Alleen hun paarden in de top 10. Eigen combinaties: hun eigen tophengsten × hun eigen topmerries. Met de rest: combinaties met toppaarden van andere stallen.</p>
+    <div class="tw"><table>
+      <tr><th>Eigenaar</th><th class="n">♂</th><th class="n">♀</th><th class="n">Gem. inteelt</th><th class="n">Eigen combinaties 0%</th><th class="n">Met de rest 0%</th><th>Stand</th></tr>
+      ${os.map(s => `<tr>
+        <td>${esc(s.owner)}</td><td class="n">${s.M.length}</td><td class="n">${s.F.length}</td>
+        <td class="n"><span class="pill ${cls(s.avg)}">${fmt(s.avg)}</span></td>
+        <td class="n">${s.own.total ? (s.own.checked ? `${s.own.free} van ${s.own.checked}` : '?') : '–'}</td>
+        <td class="n">${s.out.checked ? `${s.out.free} van ${s.out.checked}` : '?'}</td>
+        <td>${status(s)}</td></tr>`).join('')}
+    </table></div>
+  </div>`;
+}
+
+/* --- Verloop --- */
+function vVerloop(){
+  const arr = S.snaps[S.breed] || [];
+  const rows = arr.map(sn => {
+    const M = sn.list.filter(x=>x.sex==='M'), F = sn.list.filter(x=>x.sex==='F');
+    const av = xs => xs.reduce((p,x)=>p+x.coi,0) / (xs.length||1);
+    return {date:sn.date, aM:av(M), aF:av(F), all:av(sn.list), zero:sn.list.filter(x=>r2(x.coi)===0).length, n:sn.list.length, c:sn.combos, sn};
+  });
+  let chart = '';
+  if(rows.length >= 2){
+    const W = 640, H = 180, pad = 32, max = Math.max(1, ...rows.map(r => Math.max(r.aM, r.aF))) * 1.2;
+    const X = i => pad + i * (W - pad*2) / (rows.length - 1), Y = v => H - pad - v / max * (H - pad*2);
+    const line = (key, col) => `<polyline fill="none" stroke="${col}" stroke-width="2.5" points="${rows.map((r,i)=>X(i)+','+Y(r[key])).join(' ')}"/>` + rows.map((r,i)=>`<circle cx="${X(i)}" cy="${Y(r[key])}" r="3.5" fill="${col}"/>`).join('');
+    chart = `<div class="tw"><svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px">
+      <line x1="${pad}" y1="${H-pad}" x2="${W-pad}" y2="${H-pad}" stroke="#d6d1c3"/>
+      <text x="${pad}" y="14">gemiddelde inteelt</text>
+      ${line('aM','#5b6b3a')}${line('aF','#b0803e')}
+      ${rows.map((r,i)=>`<text x="${X(i)}" y="${H-12}" text-anchor="middle">${r.date.slice(5)}</text>`).join('')}
+    </svg></div>
+    <div class="legend"><span><i style="background:#5b6b3a"></i>hengsten</span><span><i style="background:#b0803e"></i>merries</span></div>`;
+  }
+  const owners = [...new Set(arr.flatMap(sn => sn.list.map(x => x.owner)))].sort();
+  const ownAvg = (sn, o) => { const xs = sn.list.filter(x => x.owner===o); return xs.length ? xs.reduce((p,x)=>p+x.coi,0)/xs.length : null; };
+  return `
+  <div class="card">
+    <h2>Verloop · ${esc(S.breed)}</h2>
+    <p class="muted small">Elke keer dat je de toplijst plakt, bewaar ik de stand van die dag. Plak hem bijvoorbeeld één keer per week, dan zie je of de inteelt in de top oploopt.</p>
+    ${chart}
+    <div class="tw"><table>
+      <tr><th>Datum</th><th class="n">Gem. hengsten</th><th class="n">Gem. merries</th><th class="n">Op 0%</th><th class="n">Inteeltvrije combinaties</th></tr>
+      ${rows.slice().reverse().map(r => `<tr><td>${esc(r.date)}</td><td class="n">${fmt(r.aM)}</td><td class="n">${fmt(r.aF)}</td><td class="n">${r.zero} van ${r.n}</td><td class="n">${r.c && r.c.checked ? `${r.c.free} van ${r.c.checked}` : '–'}</td></tr>`).join('')}
+    </table></div>
+  </div>
+  ${arr.length >= 2 ? `<div class="card"><h2>Gemiddelde inteelt per stal</h2><div class="tw"><table>
+    <tr><th>Eigenaar</th>${arr.map(sn => `<th class="n">${esc(sn.date.slice(5))}</th>`).join('')}</tr>
+    ${owners.map(o => `<tr><td>${esc(o)}</td>${arr.map(sn => { const v = ownAvg(sn, o); return `<td class="n">${v==null ? '<span class="muted">–</span>' : `<span class="pill ${cls(v)}">${fmt(v)}</span>`}</td>`; }).join('')}</tr>`).join('')}
+  </table></div></div>` : ''}`;
+}
+
+/* --- Paard in detail --- */
+const PALETTE = ['#cfe0f3','#f6d5c3','#d8ecc6','#ead3ef','#f8e7a8','#c9ebe4','#f3c9d4','#dcd6f5','#e9dcc4','#c6e3f0'];
+function showHorse(k){
+  PC = {};
+  const h = S.horses[k]; if(!h) return;
+  const gens = slots(k), counts = {};
+  gens.slice(1).flat().forEach(a => { if(a) counts[a] = (counts[a]||0) + 1; });
+  const colors = {}; let ci = 0;
+  for(const a in counts) if(counts[a] > 1) colors[a] = PALETTE[ci++ % PALETTE.length];
+  const c = ownCOI(k);
+  const shared = c ? Object.entries(c.contrib).sort((a,b)=>b[1]-a[1]) : [];
+  const g = h.breed && S.snaps[h.breed] ? group(h.breed) : null;
+  const me = g && [...g.M, ...g.F].find(x => x.k===k);
+  let partnerHtml = '';
+  if(me){
+    const others = me.e.sex==='M' ? g.F : g.M;
+    const rows = others.map(o => ({o, r: me.e.sex==='M' ? pair(k, o.k) : pair(o.k, k)})).sort((a,b) => (a.r?a.r.coi:99) - (b.r?b.r.coi:99));
+    partnerHtml = `<h2 style="margin-top:16px">Met de ${me.e.sex==='M'?'topmerries':'tophengsten'}</h2><div class="tw"><table>
+      ${rows.map(({o,r}) => `<tr><td>${o.e.rank}. ${esc(o.e.display)} <span class="muted small">· ${esc(o.e.owner)}</span></td><td class="n">${r ? `<span class="pill ${cls(r.coi)}">${fmt(r.coi)}</span>` : '<span class="muted">stamboom ontbreekt</span>'}</td></tr>`).join('')}
+    </table></div>`;
+  }
+  const cell = (a, gi) => {
+    if(!a) return `<div class="slot empty">–</div>`;
+    const x = S.horses[a];
+    return `<div class="slot" style="${colors[a]?`background:${colors[a]};border-color:transparent`:''}"><b>${x.sex==='M'?'♂':'♀'} ${esc(x.name)}</b><span class="muted">${sdgTxt(x.sdg)}${x.pred?' · '+esc(x.pred):''}</span></div>`;
+  };
+  document.getElementById('mbody').innerHTML = `
+    <h2 style="margin:0 30px 4px 0">${h.sex==='M'?'♂':'♀'} ${esc(h.name)}</h2>
+    <p class="muted small" style="margin:0 0 12px">${esc(h.owner||'')} · ${sdgTxt(h.sdg)}${h.gameCOI!=null?` · inteelt volgens het spel ${fmt(h.gameCOI)}`:''}${c?` · berekend ${fmt(c.coi)}`:''}</p>
+    ${known(k, 1) ? `<div class="tw"><div class="tree">${gens.map((row,gi) => `<div class="gen">${row.map(a => cell(a,gi)).join('')}</div>`).join('')}</div></div>
+    <p class="muted small">Paarden met een kleur komen vaker dan één keer voor in de stamboom.</p>` : '<p class="muted">De stamboom van dit paard is nog niet ingelezen.</p>'}
+    ${shared.length ? `<h2 style="margin-top:16px">Waar de inteelt vandaan komt</h2><table>${shared.map(([a,v]) => `<tr><td>${esc(hName(a))}</td><td class="n">${fmt(v*100)}</td></tr>`).join('')}</table>` : ''}
+    ${partnerHtml}`;
+  document.getElementById('modal').hidden = false;
+}
+function closeModal(){ document.getElementById('modal').hidden = true; }
+document.getElementById('modal').onclick = e => { if(e.target.id==='modal') closeModal(); };
+document.addEventListener('keydown', e => { if(e.key==='Escape') closeModal(); });
+
+render();
+</script>
+</body>
+</html>
