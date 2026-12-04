@@ -157,7 +157,7 @@ function keyFor(id, display){
 /* --- soort plaktekst herkennen --- */
 function detectType(text){
   if(/^\s*\{/.test(text)) return 'json';
-  if(/^\s*Eigenschappen\s*$/m.test(text) && /SDG \(exact\)|Engelse training|Western training/.test(text)) return 'horse';
+  if(/^\s*Eigenschappen\s*$/m.test(text) && /^\s*(Ras|Geslacht)(\t|\s{2,})/m.test(text)) return 'horse';
   if(/Stamboom van/i.test(text) || /^\s*[*\-•]?\s*[♂♀].*\/horses\/\d+/m.test(text)) return 'ped';
   if(/Kies een ras|Top 10 levende|Gemiddelde SDG van dit ras/i.test(text)) return 'top';
   if((text.match(/[♂♀]/g)||[]).length>=5 && /S\d+\s*D\d+\s*G\d+/.test(text)) return 'ped';
@@ -220,7 +220,8 @@ function parsePedigree(text){
   }
   return {nodes, root:nodes[0], warn};
 }
-function applyPedigree(P){
+function applyPedigree(P, maxD){
+  maxD = maxD || G;
   for(const n of P.nodes) keyFor(n.id, n.display);
   const K = n => n.id ? 'id:'+n.id : S.nameIndex[nameKey(n.display)];
   for(const n of P.nodes){
@@ -233,8 +234,8 @@ function applyPedigree(P){
     if(n.owner) h.owner = n.owner;
     if(n.pred) h.pred = n.pred;
     if(n.stal && n.base){ h.stal = plain(n.stal); h.base = n.base.trim(); learnStal(n.stal); }
-    h.pedDepth = Math.max(h.pedDepth||0, G - n.depth);
-    if(n.depth < G){ h.sire = n.sire ? K(n.sire) : null; h.dam = n.dam ? K(n.dam) : null; }
+    h.pedDepth = Math.max(h.pedDepth||0, maxD - n.depth);
+    if(n.depth < maxD){ h.sire = n.sire ? K(n.sire) : null; h.dam = n.dam ? K(n.dam) : null; }
   }
   const rk = K(P.root);
   linkToTop(rk);
@@ -381,15 +382,18 @@ function readJsonData(obj){
 
 /* --- paardpagina inlezen (dekkingen en verwachte veulens) --- */
 function parseHorsePage(text){
-  const L = text.replace(/\r/g,'').split('\n').map(l => l.replace(LINK,'$1')), T = L.map(x => x.trim());
+  const R = text.replace(/\r/g,'').split('\n'), L = R.map(l => l.replace(LINK,'$1')), T = L.map(x => x.trim());
   const e = T.indexOf('Eigenschappen'); if(e < 1) return null;
-  const name = T[e-1], stal = e>=3 && T[e-3]===name && T[e-2] && T[e-2]!==name ? T[e-2] : '';
+  const name = T[e-1];
+  let b0 = e-1; while(b0 > 0 && (T[b0-1]===name || !T[b0-1])) b0--;
+  const before = T[b0-1] || '';
+  const stal = before && before!==name && before.length <= 30 && !/^[🐴«]/.test(before) && !/\s{2,}|\t/.test(before) ? before : '';
   const esc2 = k => k.replace(/[()]/g, m => '\\'+m);
   const kv = k => { const re = new RegExp('^\\s*' + esc2(k) + '(?:\\t|\\s{2,}|:\\s*)\\s*(.+?)\\s*$'); for(let i = e; i < L.length; i++){ const m = L[i].match(re); if(m) return m[1]; } return ''; };
   const o = {name, stal, display: stal ? stal + name : name};
   o.breed = kv('Ras') || null;
   const g = kv('Geslacht'); o.sex = /hengst/i.test(g) ? 'M' : /merrie/i.test(g) ? 'F' : null;
-  const sx = (kv('SDG \\(exact\\)') || kv('SDG')).match(/S\s*([\d.,]+)\s*D\s*([\d.,]+)\s*G\s*([\d.,]+)/);
+  const sx = (kv('SDG (exact)') || kv('SDG')).match(/S\s*([\d.,]+)\s*D\s*([\d.,]+)\s*G\s*([\d.,]+)/);
   if(sx) o.sdg = {s:num(sx[1]), d:num(sx[2]), g:num(sx[3])};
   const ic = kv('Inteeltcoëfficiënt').match(/([\d.,]+)/); o.coi = ic ? num(ic[1]) : null;
   o.owner = kv('Eigenaar') || null;
@@ -398,6 +402,25 @@ function parseHorsePage(text){
   const gv = kv('Geslacht veulen'); o.foalSex = /hengst|♂/i.test(gv) ? 'M' : /merrie|♀/i.test(gv) ? 'F' : null;
   o.open = /Beschikbaar als dekhengst|Dekgeld \(Ħ\)|Ter dekking/i.test(text);
   o.exp = []; o.kids = [];
+  const si = T.findIndex((x, i) => i > e && x==='Stamboom');
+  if(si > 0){
+    const ns = [];
+    for(let j = si+1; j < T.length; j++){
+      if(T[j]==='Nakomelingen' || /Horse Nation ©|Download in de App Store/.test(T[j])) break;
+      if((T[j]==='♂' || T[j]==='♀') && T[j+1]){
+        let id = null, display = '', m; LINK.lastIndex = 0;
+        while((m = LINK.exec(R[j+1]))){ display += m[1]; const im = m[2].match(/\/horses\/(\d+)/); if(im) id = im[1]; }
+        if(!display) display = T[j+1];
+        ns.push({sex: T[j]==='♂' ? 'M' : 'F', id, display: display.trim(), info:[], sire:null, dam:null}); j++;
+      }
+    }
+    const depth = {3:1, 7:2, 15:3, 31:4}[ns.length];
+    if(depth){
+      let i = 0;
+      (function rec(d){ const n = ns[i++]; if(!n) return null; n.depth = d; if(d < depth){ for(const c of [rec(d+1), rec(d+1)]){ if(!c) continue; if(c.sex==='M') n.sire = c; else n.dam = c; } } return n; })(0);
+      o.tree = {nodes: ns, root: ns[0], depth};
+    }
+  }
   const k = T.indexOf('Nakomelingen', e);
   if(k > 0){
     const hm = /^\s*(.+?)\s*([♂♀])\s*\t\s*([^\t]+?)\s*\t\s*S\s*([\d.,]+)\s*D\s*([\d.,]+)\s*G\s*([\d.,]+)/;
@@ -432,7 +455,10 @@ function addCovering(sire, dam, date, breed){
   if(c){ c.date = date || c.date; c.breed = breed || c.breed; } else S.coverings.push({sire, dam, date, breed});
 }
 function applyHorsePage(o){
-  const k = findOrCreate(o.display, o.sex, o.breed), h = S.horses[k];
+  let k = null;
+  if(o.tree){ k = applyPedigree(o.tree, o.tree.depth); o.display = o.tree.root.display; }
+  if(!k) k = findOrCreate(o.display, o.sex, o.breed);
+  const h = S.horses[k];
   h.name = h.name || o.display;
   if(o.stal){ h.stal = plain(o.stal); h.base = o.name; learnStal(o.stal); }
   if(o.sex) h.sex = o.sex; if(o.breed) h.breed = o.breed; if(o.sdg) h.sdg = o.sdg;
@@ -451,8 +477,8 @@ function applyHorsePage(o){
     if(h.sex==='M' && vm && !x.dam){ x.dam = findOrCreate(vm[1], 'F', kid.breed); }
     if(x.sire && x.dam) x.pedDepth = Math.max(x.pedDepth||0, 1);
   }
-  linkToTop(k);
-  return {key:k, coverings:n, kids:o.kids.length};
+  const top = linkToTop(k);
+  return {key:k, coverings:n, kids:o.kids.length, top};
 }
 // verwachte veulens tijdelijk als paard toevoegen, rekenen, en weer weghalen
 function withFoals(breed, fn){
@@ -614,7 +640,7 @@ const lbl = d => { const p = splitName(d); return stalTag(p.stal) + esc(p.base);
 const lblH = h => { const p = horseParts(h); return stalTag(p.stal) + esc(p.base); };
 const txt = d => { const p = splitName(d); return (p.stal ? p.stal + ' · ' : '') + p.base; };
 const shortTxt = d => { const p = splitName(d); return (p.stal ? p.stal + ' · ' : '') + p.base.replace(/^Veulen van /i, 'v. '); };
-const TABS = [['plak','Plakken'],['top','Toplijst'],['combi','Combinaties'],['voor','Voorouders'],['stal','Stallen'],['dek','Zonder mijn hengsten'],['toekomst','Toekomst'],['verloop','Verloop']];
+const TABS = [['plak','Plakken'],['top','Toplijst'],['combi','Combinaties'],['voor','Voorouders'],['stal','Stallen'],['dek','Zonder mijn hengsten'],['toekomst','Toekomst'],['verloop','Wie loopt vast']];
 let tab = Object.keys(S.snaps).length ? 'top' : 'plak';
 
 function render(){
@@ -688,9 +714,12 @@ function doPaste(){
     const r = applyHorsePage(o); Object.keys(S.snaps).forEach(refreshSnapStats); saveState(); PC = {}; PL = {};
     const h = S.horses[r.key];
     lastMsg = {html:`Paardpagina van <b>${lblH(h)}</b> ingelezen.` +
-      (r.coverings ? `\n${r.coverings} ${r.coverings===1 ? 'dekking' : 'dekkingen'} met verwacht veulen. Kijk bij <b>Toekomst</b>.` : '\nGeen verwachte veulens gevonden.') +
+      (r.coverings ? `\n${r.coverings} ${r.coverings===1 ? 'dekking' : 'dekkingen'} met verwacht veulen. Kijk bij <b>Toekomst</b>.` : '') +
       (h.dekOpen ? '\nStaat open voor dekking: telt mee in het dekaanbod.' : '') +
-      (r.kids ? `\n${r.kids} nakomelingen bijgewerkt.` : '')};
+      (r.kids ? `\n${r.kids} nakomelingen bijgewerkt.` : '') +
+      (o.tree ? `\nOuders${o.tree.depth>1?' en grootouders':''} overgenomen.` : '') +
+      (r.top ? `\nGekoppeld aan nr. ${r.top.e.rank} ${r.top.e.sex==='M'?'♂':'♀'} in de toplijst ${esc(r.top.breed)}.` : '') +
+      (known(r.key, G) ? '' : '\nVoor de volledige inteelt heb ik nog de uitgebreide stamboom nodig (de link "Uitgebreide stamboom" op die pagina).')};
     document.getElementById('paste').value = ''; return render();
   }
   if(type==='top'){
@@ -968,42 +997,74 @@ function vToekomst(){
 }
 
 /* --- Verloop --- */
+function playerStatus(b, g, sn){
+  const os = ownerStats(g), ds = dekStats(b, g);
+  return os.map(o => {
+    const mares = ds.rows.filter(r => r.f.e.owner===o.owner), knownM = mares.filter(r => r.ok);
+    const stuckNoYou = knownM.filter(r => r.d.without===0 && r.d.withoutMaybe===0).length;
+    const stuckAll = knownM.filter(r => r.d.free.length===0 && r.d.maybe.length===0).length;
+    const both = o.M.length && o.F.length, ownKnown = both && o.own.checked===o.own.total;
+    const reasons = []; let level = 3; // 0 vast, 1 bijna, 2 ruimte, 3 onbekend
+    if(ownKnown){
+      if(o.own.free===0){ level = 0; reasons.push(`Met hun eigen toppaarden kunnen ze niet meer inteeltvrij fokken (0 van ${o.own.total} combinaties).`); }
+      else if(o.own.free / o.own.total < .34){ level = Math.min(level, 1); reasons.push(`Met hun eigen toppaarden nog maar ${o.own.free} van ${o.own.total} combinaties inteeltvrij.`); }
+      else { level = Math.min(level, 2); reasons.push(`Met hun eigen toppaarden nog ${o.own.free} van ${o.own.total} combinaties inteeltvrij.`); }
+    }
+    else if(!both) reasons.push(`Ze hebben alleen ${o.M.length ? 'hengsten' : 'merries'} in de top, dus ze fokken met paarden van buiten.`);
+    if(o.M.length){
+      let f = 0, c = 0;
+      for(const m of o.M){ const pr = partners(m, g); f += pr.free; c += pr.checked; }
+      if(c){
+        reasons.push(`Hun tophengsten passen nog inteeltvrij bij ${f} van de ${c} combinaties met topmerries.`);
+        level = Math.min(level, f===0 ? 1 : 2);
+      }
+    }
+    if(ds.pool.length && knownM.length){
+      if(stuckAll){ level = 0; reasons.push(`${stuckAll} van hun topmerries ${stuckAll===1?'heeft':'hebben'} geen enkele inteeltvrije dekhengst meer.`); }
+      if(stuckNoYou > stuckAll){ level = Math.min(level, 1); reasons.push(`Zonder jouw hengsten ${stuckNoYou===1?'heeft':'hebben'} ${stuckNoYou} van hun ${knownM.length} topmerries geen inteeltvrije dekhengst meer.`); }
+      else if(!stuckAll){ level = Math.min(level, 2); reasons.push(`Al hun topmerries hebben ook zonder jou nog een inteeltvrije dekhengst.`); }
+    }
+    const miss = [...o.M, ...o.F].filter(x => !known(x.k, G));
+    if(miss.length) reasons.push(`Plak nog de stamboom van: ${miss.map(x => txt(x.e.display)).join(', ')}.`);
+    let trend = '';
+    const arr = S.snaps[b] || [], prev = arr.length > 1 ? arr[arr.length-2] : null;
+    if(prev){
+      const pv = prev.list.filter(x => x.owner===o.owner);
+      const pa = pv.length ? pv.reduce((p,x) => p+x.coi, 0) / pv.length : null;
+      const parts = [];
+      if(pv.length !== o.M.length + o.F.length) parts.push(`${o.M.length+o.F.length > pv.length ? 'meer' : 'minder'} paarden in de top (${pv.length} → ${o.M.length+o.F.length})`);
+      if(pa!=null && Math.abs(pa - o.avg) >= .1) parts.push(`inteelt ${o.avg > pa ? 'omhoog' : 'omlaag'} (${fmt(pa)} → ${fmt(o.avg)})`);
+      trend = parts.length ? `Sinds ${prev.date}: ${parts.join(', ')}.` : `Sinds ${prev.date}: geen verschil.`;
+    }
+    return {o, level, reasons, trend, stal: [...new Set([...o.M, ...o.F].map(x => splitName(x.e.display).stal).filter(Boolean))]};
+  }).sort((a,b) => a.level - b.level || (b.o.M.length+b.o.F.length) - (a.o.M.length+a.o.F.length));
+}
 function vVerloop(){
-  const arr = S.snaps[S.breed] || [];
-  const rows = arr.map(sn => {
-    const M = sn.list.filter(x=>x.sex==='M'), F = sn.list.filter(x=>x.sex==='F');
-    const av = xs => xs.reduce((p,x)=>p+x.coi,0) / (xs.length||1);
-    return {date:sn.date, aM:av(M), aF:av(F), all:av(sn.list), zero:sn.list.filter(x=>r2(x.coi)===0).length, n:sn.list.length, c:sn.combos, sn};
-  });
-  let chart = '';
-  if(rows.length >= 2){
-    const W = 640, H = 180, pad = 32, max = Math.max(1, ...rows.map(r => Math.max(r.aM, r.aF))) * 1.2;
-    const X = i => pad + i * (W - pad*2) / (rows.length - 1), Y = v => H - pad - v / max * (H - pad*2);
-    const line = (key, col) => `<polyline fill="none" stroke="${col}" stroke-width="2.5" points="${rows.map((r,i)=>X(i)+','+Y(r[key])).join(' ')}"/>` + rows.map((r,i)=>`<circle cx="${X(i)}" cy="${Y(r[key])}" r="3.5" fill="${col}"/>`).join('');
-    chart = `<div class="tw"><svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:${W}px">
-      <line x1="${pad}" y1="${H-pad}" x2="${W-pad}" y2="${H-pad}" stroke="#d6d1c3"/>
-      <text x="${pad}" y="14">gemiddelde inteelt</text>
-      ${line('aM','#5b6b3a')}${line('aF','#b0803e')}
-      ${rows.map((r,i)=>`<text x="${X(i)}" y="${H-12}" text-anchor="middle">${r.date.slice(5)}</text>`).join('')}
-    </svg></div>
-    <div class="legend"><span><i style="background:#5b6b3a"></i>hengsten</span><span><i style="background:#b0803e"></i>merries</span></div>`;
-  }
-  const owners = [...new Set(arr.flatMap(sn => sn.list.map(x => x.owner)))].sort();
-  const ownAvg = (sn, o) => { const xs = sn.list.filter(x => x.owner===o); return xs.length ? xs.reduce((p,x)=>p+x.coi,0)/xs.length : null; };
+  const b = S.breed, g = group(b), ps = playerStatus(b, g);
+  const L = [['vast','coi3','Loopt vast'],['bijna','coi2','Wordt krap'],['ruimte','coi0','Nog ruimte'],['onbekend','','Nog te weinig gegevens']];
+  const arr = S.snaps[b] || [];
+  const rows = arr.map(sn => { const av = xs => xs.reduce((p,x)=>p+x.coi,0) / (xs.length||1); return {sn, aM: av(sn.list.filter(x=>x.sex==='M')), aF: av(sn.list.filter(x=>x.sex==='F')), zero: sn.list.filter(x=>r2(x.coi)===0).length}; });
   return `
   <div class="card">
-    <h2>Verloop · ${esc(S.breed)}</h2>
-    <p class="muted small">Elke keer dat je de toplijst plakt, bewaar ik de stand van die dag. Plak hem bijvoorbeeld één keer per week, dan zie je of de inteelt in de top oploopt.</p>
-    ${chart}
-    <div class="tw"><table>
-      <tr><th>Datum</th><th class="n">Gem. hengsten</th><th class="n">Gem. merries</th><th class="n">Op 0%</th><th class="n">Inteeltvrije combinaties</th><th class="n">Topmerries vast zonder jou</th></tr>
-      ${rows.slice().reverse().map(r => `<tr><td>${esc(r.date)}</td><td class="n">${fmt(r.aM)}</td><td class="n">${fmt(r.aF)}</td><td class="n">${r.zero} van ${r.n}</td><td class="n">${r.c && r.c.checked ? `${r.c.free} van ${r.c.checked}` : '–'}</td><td class="n">${r.sn.dek ? `${r.sn.dek.stuckWithout} van ${r.sn.dek.mares}` : '–'}</td></tr>`).join('')}
-    </table></div>
+    <h2>Wie loopt vast? · ${esc(b)}</h2>
+    <p class="muted small" style="margin:0">Per speler met paarden in de top 10. Bovenaan wie het eerst vastloopt. ${arr.length < 2 ? 'Plak de toplijst over een paar dagen opnieuw: dan zie je ook wat er sindsdien veranderd is.' : ''}</p>
   </div>
-  ${arr.length >= 2 ? `<div class="card"><h2>Gemiddelde inteelt per stal</h2><div class="tw"><table>
-    <tr><th>Eigenaar</th>${arr.map(sn => `<th class="n">${esc(sn.date.slice(5))}</th>`).join('')}</tr>
-    ${owners.map(o => `<tr><td>${esc(o)}</td>${arr.map(sn => { const v = ownAvg(sn, o); return `<td class="n">${v==null ? '<span class="muted">–</span>' : `<span class="pill ${cls(v)}">${fmt(v)}</span>`}</td>`; }).join('')}</tr>`).join('')}
-  </table></div></div>` : ''}`;
+  ${ps.map(p => { const l = L[p.level]; return `
+  <div class="card">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px">
+      <b style="font-size:16px">${esc(p.o.owner)}</b>${p.stal.map(stalTag).join('')}
+      <span class="muted small">${p.o.M.length} ♂ · ${p.o.F.length} ♀ in de top · gem. inteelt ${fmt(p.o.avg)}</span>
+      <span class="pill ${l[1]}" style="margin-left:auto">${l[2]}</span>
+    </div>
+    ${p.reasons.map(r => `<div class="small">• ${esc(r)}</div>`).join('')}
+    ${p.trend ? `<div class="small muted" style="margin-top:4px">${esc(p.trend)}</div>` : ''}
+  </div>`; }).join('')}
+  <details class="card"><summary class="small" style="cursor:pointer">Cijfers van de hele top per datum</summary>
+    <div class="tw" style="margin-top:10px"><table>
+      <tr><th>Datum</th><th class="n">Gem. inteelt hengsten</th><th class="n">Gem. inteelt merries</th><th class="n">Toppaarden op 0%</th><th class="n">Inteeltvrije combinaties in de top</th></tr>
+      ${rows.slice().reverse().map(r => `<tr><td>${esc(r.sn.date)}</td><td class="n">${fmt(r.aM)}</td><td class="n">${fmt(r.aF)}</td><td class="n">${r.zero} van ${r.sn.list.length}</td><td class="n">${r.sn.combos && r.sn.combos.checked ? `${r.sn.combos.free} van ${r.sn.combos.checked}` : '–'}</td></tr>`).join('')}
+    </table></div>
+  </details>`;
 }
 
 /* --- Paard in detail --- */

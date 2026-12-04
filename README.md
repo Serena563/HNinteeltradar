@@ -12,7 +12,7 @@ Een losse web app die laat zien hoe de inteelt in de top van een ras zich ontwik
    - **Stallen**: per eigenaar, of ze binnen hun eigen toppaarden nog inteeltvrij kunnen fokken.
    - **Zonder mijn hengsten**: per topmerrie hoeveel inteeltvrije dekhengsten er in het aanbod zijn, en hoeveel daarvan overblijven zonder jouw hengsten. Het aanbod komt uit de Stalmanager (Merrie dekken + je eigen ❤️-hengsten).
    - **Toekomst**: plak de pagina van een paard; de app neemt de lopende dekkingen over (verwachte veulens) en laat zien hoeveel inteelt die veulens krijgen en hoeveel inteeltvrije keus ze later nog hebben.
-   - **Verloop**: de stand per dag waarop je de toplijst plakt.
+   - **Wie loopt vast**: per speler of ze vastlopen, krap worden of nog ruimte hebben, en wat er sinds de vorige toplijst veranderd is.
 
 Inteelt wordt berekend over 4 generaties, net als in het spel.
 
