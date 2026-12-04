@@ -12,10 +12,14 @@ Een losse web app die laat zien hoe de inteelt in de top van een ras zich ontwik
    - **Voorouders**: welke paarden in veel toppaarden terugkomen.
    - **Stallen**: per eigenaar, of ze binnen hun eigen toppaarden nog inteeltvrij kunnen fokken.
    - **Zonder mijn hengsten**: per topmerrie hoeveel inteeltvrije dekhengsten er in het aanbod zijn, en hoeveel daarvan overblijven zonder jouw hengsten. Het aanbod komt uit de Stalmanager (Merrie dekken + je eigen ❤️-hengsten).
+   - **SDG-groei**: per topmerrie of er een inteeltvrije hengst is die minstens zo hoog is (kan stijgen), tot 1 punt lager (blijft gelijk), of alleen lager (zakt). Telt het openbare aanbod plus de eigen hengsten van de fokker.
+   - **Route naar de top**: voor elk paard van jou de beste partner zonder inteelt (je eigen hengsten plus de openbare hengsten van stallen die je aangevinkt laat), het verwachte veulen-SDG, en hoeveel generaties het nog duurt tot de top 10 en tot de nummer 1. De stijging per generatie wordt gemeten in je eigen gegevens; je kunt hem zelf aanpassen.
    - **Toekomst**: plak de pagina van een paard; de app neemt de lopende dekkingen over (verwachte veulens) en laat zien hoeveel inteelt die veulens krijgen en hoeveel inteeltvrije keus ze later nog hebben.
    - **Wie loopt vast**: per speler of ze vastlopen, krap worden of nog ruimte hebben, en wat er sinds de vorige toplijst veranderd is.
 
 Inteelt wordt berekend over 4 generaties, net als in het spel.
+
+**Inteelt die de top accepteert**: bovenaan Combinaties, Zonder mijn hengsten, Slot-advies, SDG-groei en Wie loopt vast kies je tot hoeveel inteelt de topfokkers een dekking nog bruikbaar vinden (bijvoorbeeld 3,13%). Die tabbladen rekenen dan met die grens. Jouw eigen Route naar de top rekent altijd met 0%.
 
 ## Dropbox
 De app gebruikt dezelfde Dropbox-app als de Stalmanager. Na *Verbind met Dropbox* haalt hij bij elke start het Stalmanager-bestand op (alleen lezen, hij verandert daar niets aan) en bewaart hij zijn eigen gegevens in `inteelt-radar.json`, zodat je apparaten gelijk blijven. Het adres van deze app moet als Redirect URI in de Dropbox App Console staan.
