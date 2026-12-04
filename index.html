@@ -574,6 +574,8 @@ function parseHorsePage(text){
   if(sx) o.sdg = {s:num(sx[1]), d:num(sx[2]), g:num(sx[3])};
   const ic = kv('Inteeltcoëfficiënt').match(/([\d.,]+)/); o.coi = ic ? num(ic[1]) : null;
   o.owner = kv('Eigenaar') || null;
+  o.pension = /pensioen/i.test(kv('Status')) || /met pensioen gegaan/i.test(text);
+  o.deceased = /overleden/i.test(kv('Status'));
   const vv = kv('Veulen verwacht').match(/(\d{1,2}-\d{1,2}-\d{4})(?:\s+van\s+(.+))?/);
   if(vv) o.expecting = {date: isoDate(vv[1]), sire: (vv[2]||'').trim()};
   const gv = kv('Geslacht veulen'); o.foalSex = /hengst|♂/i.test(gv) ? 'M' : /merrie|♀/i.test(gv) ? 'F' : null;
@@ -655,6 +657,8 @@ function applyHorsePage(o){
   if(o.stal){ h.stal = plain(o.stal); h.base = o.name; learnStal(o.stal); }
   if(o.sex) h.sex = o.sex; if(o.breed) h.breed = o.breed; if(o.sdg) h.sdg = o.sdg;
   if(o.coi!=null) h.gameCOI = o.coi; if(o.owner) setOwner(h, o.owner);
+  if(o.pension){ h.retired = true; h.pension = true; }
+  if(o.deceased){ h.gone = true; h.dead = true; }
   if(h.sex==='M' && o.open) h.dekOpen = true;
   let n = 0;
   if(h.sex==='F' && o.expecting && o.expecting.sire){ addCovering(findOrCreate(stripUnconf(o.expecting.sire), 'M', o.breed), k, o.expecting.date, o.breed, UNCONF.test(o.expecting.sire)); n++; }
@@ -836,7 +840,7 @@ const sdgSum = s => s ? s.s+s.d+s.g : 0;
 const hName = k => { const h = S.horses[k]; return h ? (h.name || k) : '?'; };
 const stalTag = st => st ? `<span class="stal">${esc(st)}</span>` : '';
 const lbl = d => { const p = splitName(d); return stalTag(p.stal) + esc(p.base); };
-const lblH = h => { const p = horseParts(h); return stalTag(p.stal) + esc(p.base) + (h && !h.id && !h.virtual ? '<span class="nm" title="Gekoppeld op naam, nog zonder paardnummer">≈</span>' : '') + (h && h.retired ? `<span class="tag grey">${/^Verwijderde/i.test(h.owner||'') ? 'eigenaar verwijderd' : 'pensioen'}</span>` : '') + (h && h.pedless ? '<span class="tag">stamboomloos</span>' : '') + (h && h.dead ? ' ✝' : h && h.gone ? '<span class="tag grey">overleden</span>' : ''); };
+const lblH = h => { const p = horseParts(h); return stalTag(p.stal) + esc(p.base) + (h && !h.id && !h.virtual ? '<span class="nm" title="Gekoppeld op naam, nog zonder paardnummer">≈</span>' : '') + (h && h.retired ? `<span class="tag grey">${h.pension ? 'pensioen' : /^Verwijderde/i.test(h.owner||'') ? 'eigenaar verwijderd' : 'pensioen'}</span>` : '') + (h && h.pedless ? '<span class="tag">stamboomloos</span>' : '') + (h && h.dead ? ' ✝' : h && h.gone ? '<span class="tag grey">overleden</span>' : ''); };
 const txt = d => { const p = splitName(d); return (p.stal ? p.stal + ' · ' : '') + p.base; };
 const shortTxt = d => { const p = splitName(d); return (p.stal ? p.stal + ' · ' : '') + p.base.replace(/^Veulen van /i, 'v. '); };
 const TABS = [['plak','Plakken'],['nodig','Stambomen nodig'],['controle','Controle'],['top','Toplijst'],['combi','Combinaties'],['voor','Voorouders'],['stal','Stallen'],['dek','Zonder mijn hengsten'],['slot','Slot-advies'],['toekomst','Toekomst'],['verloop','Wie loopt vast']];
@@ -1010,7 +1014,8 @@ function doPaste(){
     const h = S.horses[r.key];
     lastMsg = {html:`Paardpagina van <b>${lblH(h)}</b> ingelezen.` +
       (r.coverings ? `\n${r.coverings} ${r.coverings===1 ? 'dekking' : 'dekkingen'} met verwacht veulen. Kijk bij <b>Toekomst</b>.` : '') +
-      (h.dekOpen ? '\nStaat open voor dekking: telt mee in het dekaanbod.' : '') +
+      (h.dekOpen && !h.retired ? '\nStaat open voor dekking: telt mee in het dekaanbod.' : '') +
+      (h.pension ? '\nStaat met pensioen: blijft in stambomen, maar telt niet als dekhengst of keus.' : '') +
       (r.kids ? `\n${r.kids} nakomelingen bijgewerkt.` : '') +
       (o.tree ? `\nOuders${o.tree.depth>1?' en grootouders':''} overgenomen.` : '') +
       (r.top ? `\nGekoppeld aan nr. ${r.top.e.rank} ${r.top.e.sex==='M'?'♂':'♀'} in de toplijst ${esc(r.top.breed)}.` : '') +
