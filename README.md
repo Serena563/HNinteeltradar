@@ -14,6 +14,9 @@ Een losse web app die laat zien hoe de inteelt in de top van een ras zich ontwik
 
 Inteelt wordt berekend over 4 generaties, net als in het spel.
 
+## Dropbox
+De app gebruikt dezelfde Dropbox-app als de Stalmanager. Na *Verbind met Dropbox* haalt hij bij elke start het Stalmanager-bestand op (alleen lezen, hij verandert daar niets aan) en bewaart hij zijn eigen gegevens in `inteelt-radar.json`, zodat je apparaten gelijk blijven. Het adres van deze app moet als Redirect URI in de Dropbox App Console staan.
+
 ## Stalmanager
 Bij *Plakken* kun je een backup (.json) van de Stalmanager kiezen. Alle ouders die daarin staan worden overgenomen, zodat je minder stambomen los hoeft te plakken.
 

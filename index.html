@@ -91,7 +91,7 @@ function loadState(){
   try{ const s = JSON.parse(localStorage.getItem(STORE)); if(s && s.horses) return Object.assign(emptyState(), s); }catch(e){}
   return emptyState();
 }
-function saveState(){ try{ localStorage.setItem(STORE, JSON.stringify(S)); }catch(e){} }
+function saveState(local){ if(!local) S.savedAt = Date.now(); try{ localStorage.setItem(STORE, JSON.stringify(S)); }catch(e){} if(!local && typeof dbxQueue==='function') dbxQueue(); }
 let S = loadState();
 
 const nameKey = s => (s||'').normalize('NFKC').toLowerCase().replace(/[♂♀]/g,'').replace(/\s+/g,'');
@@ -472,8 +472,12 @@ function vPlak(){
     <p class="muted small">Zonder stamboom kan ik bij dit paard de combinaties niet uitrekenen.</p>
     ${missing.map(x => `<div>${x.e.sex==='M'?'♂':'♀'} ${esc(x.e.display)} <span class="muted small">· ${esc(x.e.owner)}</span></div>`).join('')}</div>` : ''}
   <div class="card">
+    <h2>☁️ Dropbox</h2>
+    ${dbxCard()}
+  </div>
+  <div class="card">
     <h2>Stambomen uit je Stalmanager</h2>
-    <p class="muted small">Maak in de Stalmanager een backup (het .json-bestand) en kies dat bestand hier. Ik neem alle ouders over die erin staan. Toppaarden waarvan de voorouders al in je Stalmanager staan, hoef je dan niet meer los te plakken.</p>
+    <p class="muted small">${dbxConnected() ? 'Met Dropbox gaat dit vanzelf. Zonder Dropbox: ' : ''}Maak in de Stalmanager een backup (het .json-bestand) en kies dat bestand hier. Ik neem alle ouders over die erin staan. Toppaarden waarvan de voorouders al in je Stalmanager staan, hoef je dan niet meer los te plakken.</p>
     <div class="row"><label class="btn">Stalmanager-backup kiezen<input type="file" accept=".json,application/json" hidden onchange="importData(this)"></label></div>
   </div>
   <div class="card">
@@ -725,7 +729,92 @@ function closeModal(){ document.getElementById('modal').hidden = true; }
 document.getElementById('modal').onclick = e => { if(e.target.id==='modal') closeModal(); };
 document.addEventListener('keydown', e => { if(e.key==='Escape') closeModal(); });
 
+/* ===== Dropbox (zelfde Dropbox-app als de Stalmanager) ===== */
+const DBX_KEY = 'kjix20vl6p7ds71', DBX_TOK = 'ir_dbx_tokens', DBX_VER = 'ir_dbx_verifier';
+const SM_PATH = '/horse-nation-stalmanagement.json', IR_PATH = '/inteelt-radar.json';
+let dbxState = {busy:false, msg:'', last:null, err:false}, dbxTimer = null;
+const inFrame = (() => { try{ return window.self !== window.top; }catch(e){ return true; } })();
+const redirectUri = () => location.origin + location.pathname;
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+function dbxTokens(){ try{ return JSON.parse(localStorage.getItem(DBX_TOK)); }catch(e){ return null; } }
+function dbxSetTokens(t){ try{ t ? localStorage.setItem(DBX_TOK, JSON.stringify(t)) : localStorage.removeItem(DBX_TOK); }catch(e){} }
+function dbxConnected(){ return !!dbxTokens(); }
+async function dbxConnect(){
+  const ver = b64u(crypto.getRandomValues(new Uint8Array(48)));
+  sessionStorage.setItem(DBX_VER, ver);
+  const ch = b64u(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ver)));
+  const q = new URLSearchParams({client_id:DBX_KEY, response_type:'code', code_challenge:ch, code_challenge_method:'S256', token_access_type:'offline', redirect_uri:redirectUri()});
+  location.href = 'https://www.dropbox.com/oauth2/authorize?' + q;
+}
+async function dbxTokenReq(params){
+  const r = await fetch('https://api.dropboxapi.com/oauth2/token', {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded'}, body:new URLSearchParams(params).toString()});
+  if(!r.ok) throw new Error('Dropbox gaf een fout bij inloggen (' + r.status + ').');
+  return r.json();
+}
+async function dbxAccess(){
+  let t = dbxTokens(); if(!t) throw new Error('Niet verbonden met Dropbox.');
+  if(!t.expires_at || Date.now() > t.expires_at){
+    const j = await dbxTokenReq({grant_type:'refresh_token', refresh_token:t.refresh_token, client_id:DBX_KEY});
+    t = {access_token:j.access_token, refresh_token:t.refresh_token, expires_at:Date.now() + (j.expires_in-60)*1000}; dbxSetTokens(t);
+  }
+  return t.access_token;
+}
+async function dbxDownload(path){
+  const r = await fetch('https://content.dropboxapi.com/2/files/download', {method:'POST', headers:{Authorization:'Bearer ' + await dbxAccess(), 'Dropbox-API-Arg':JSON.stringify({path})}});
+  if(r.status===409) return null;
+  if(!r.ok) throw new Error('Downloaden uit Dropbox mislukt (' + r.status + ').');
+  return r.json();
+}
+async function dbxUpload(path, obj){
+  const r = await fetch('https://content.dropboxapi.com/2/files/upload', {method:'POST', headers:{Authorization:'Bearer ' + await dbxAccess(), 'Dropbox-API-Arg':JSON.stringify({path, mode:'overwrite', mute:true}), 'Content-Type':'application/octet-stream'}, body:JSON.stringify(obj)});
+  if(!r.ok) throw new Error('Opslaan in Dropbox mislukt (' + r.status + ').');
+}
+async function dbxSync(){
+  if(!dbxConnected() || dbxState.busy) return;
+  dbxState = Object.assign(dbxState, {busy:true, msg:'Bezig met ophalen…', err:false}); render();
+  try{
+    const R = await dbxDownload(IR_PATH);
+    if(R && R.horses && (R.savedAt||0) > (S.savedAt||0)) S = Object.assign(emptyState(), R);
+    const sm = await dbxDownload(SM_PATH);
+    let info = '';
+    if(sm){ const r = applyStalmanager(sm); if(!r.error){ info = `${r.n} paarden uit de Stalmanager bijgewerkt.`; Object.keys(S.snaps).forEach(refreshSnapStats); } }
+    else info = 'Geen Stalmanager-bestand gevonden in Dropbox.';
+    saveState(true);
+    await dbxUpload(IR_PATH, S);
+    dbxState = Object.assign(dbxState, {busy:false, msg:info, last:new Date(), err:false});
+  }catch(e){ dbxState = Object.assign(dbxState, {busy:false, msg:e.message, err:true}); }
+  render();
+}
+function dbxQueue(){
+  if(!dbxConnected()) return;
+  clearTimeout(dbxTimer);
+  dbxTimer = setTimeout(async () => { try{ await dbxUpload(IR_PATH, S); dbxState.last = new Date(); dbxState.err = false; }catch(e){ dbxState.msg = e.message; dbxState.err = true; } if(tab==='plak') render(); }, 1500);
+}
+function dbxDisconnect(){ dbxSetTokens(null); dbxState = {busy:false, msg:'', last:null, err:false}; render(); }
+function dbxCard(){
+  if(inFrame) return `<p class="muted small">Dropbox werkt alleen in de versie op je eigen GitHub, niet in deze voorbeeldweergave.</p>`;
+  if(!dbxConnected()) return `<p class="muted small">Verbind met dezelfde Dropbox als je Stalmanager. Dan haalt de Inteelt Radar de stambomen daaruit op, en blijven je toplijsten op al je apparaten gelijk.</p>
+    <div class="row"><button class="btn" onclick="dbxConnect()">Verbind met Dropbox</button></div>`;
+  const t = dbxState.last ? dbxState.last.toLocaleTimeString('nl-NL', {hour:'2-digit', minute:'2-digit'}) : null;
+  return `<p class="small">Verbonden${t ? ` · laatst bijgewerkt om ${t}` : ''}</p>
+    ${dbxState.msg ? `<div class="msg ${dbxState.err?'err':''}">${esc(dbxState.msg)}</div>` : ''}
+    <div class="row"><button class="btn" ${dbxState.busy?'disabled':''} onclick="dbxSync()">${dbxState.busy ? 'Bezig…' : 'Nu ophalen'}</button><button class="btn ghost" onclick="dbxDisconnect()">Ontkoppelen</button></div>`;
+}
+async function dbxBoot(){
+  const q = new URLSearchParams(location.search), code = q.get('code');
+  if(code){
+    history.replaceState(null, '', redirectUri());
+    try{
+      const j = await dbxTokenReq({grant_type:'authorization_code', code, client_id:DBX_KEY, code_verifier:sessionStorage.getItem(DBX_VER)||'', redirect_uri:redirectUri()});
+      dbxSetTokens({access_token:j.access_token, refresh_token:j.refresh_token, expires_at:Date.now() + (j.expires_in-60)*1000});
+      tab = 'plak';
+    }catch(e){ dbxState.msg = e.message; dbxState.err = true; tab = 'plak'; render(); return; }
+  }
+  if(dbxConnected()) dbxSync();
+}
+
 render();
+if(!inFrame) dbxBoot();
 </script>
 </body>
 </html>
