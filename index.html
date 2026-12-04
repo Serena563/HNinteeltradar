@@ -1099,7 +1099,12 @@ function vNodig(){
     sec('3. Openbare dekhengsten', 'Hoe completer, hoe minder "?" bij Zonder mijn hengsten. Hoogste SDG eerst: die gebruiken de topfokkers het meest.', pool.slice().sort((a,c) => sdgSum(c.sdg) - sdgSum(a.sdg)).map(h => h.key), G-1),
     sec('4. Ouders van lopende dekkingen', 'Nodig voor Toekomst.', cov, G-1)
   ].join('');
-  return `<div class="card"><h2>Stambomen nodig · ${esc(b)}</h2>
+  return `<div class="card"><h2>Plak hier een stamboom</h2>
+    <textarea id="paste" placeholder="Plak hier de uitgebreide stamboom…" style="min-height:110px"></textarea>
+    <div class="row"><button class="btn" onclick="doPaste()">Inlezen</button><button class="btn ghost" onclick="document.getElementById('paste').value=''">Leegmaken</button></div>
+    ${lastMsg ? `<div class="msg ${lastMsg.err?'err':''}">${lastMsg.html}</div>` : ''}
+  </div>
+  <div class="card"><h2>Stambomen nodig · ${esc(b)}</h2>
     <p class="muted small" style="margin:0">Op volgorde van belang. Plak de <b>uitgebreide stamboom</b> van een paard (bij een bekend paard staat de link erbij), dan verdwijnt hij vanzelf van deze lijst. ${S.horses && typeof dbxConnected==='function' && dbxConnected() ? '' : 'Het snelst: verbind Dropbox of lees een Stalmanager-backup in, dan komen alle stambomen uit je Stalmanager er in één keer bij.'}</p></div>
     ${html || '<div class="card"><p>Alles compleet. Alle stambomen die ik nodig heb zijn er.</p></div>'}`;
 }
